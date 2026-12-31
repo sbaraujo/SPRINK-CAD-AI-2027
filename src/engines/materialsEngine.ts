@@ -592,3 +592,90 @@ export function boqToExcelSpreadsheet(boq: BoqReport, projectName = 'SYGMA'): st
   </Worksheet>
 </Workbook>`;
 }
+
+export interface PipeSpool {
+  spoolId: string;
+  bundleCode: string;
+  floorCode: string;
+  role: string;
+  material: string;
+  dnMm: number;
+  segmentCount: number;
+  totalLengthM: number;
+  weightKg: number;
+  fittingsCount: number;
+  pipeTags: string[];
+  label: string;
+}
+
+/**
+ * Groups connected pipe segments into fabrication spools and commercial transport bundles
+ * (by floor, role, material, and nominal diameter; max 6 segments or 12 m per spool).
+ */
+export function generateFabricationSpools(project: SygmaProjectModel): PipeSpool[] {
+  const floorCodeById = new Map(project.floors.map((f) => [f.id, f.code]));
+  const buckets = new Map<string, typeof project.pipes>();
+
+  for (const p of project.pipes) {
+    const fc = floorCodeById.get(p.floorId) ?? 'P0';
+    const key = `${fc}|${p.role}|${p.material}|${p.nominalDiameterMm}`;
+    const arr = buckets.get(key) ?? [];
+    arr.push(p);
+    buckets.set(key, arr);
+  }
+
+  const spools: PipeSpool[] = [];
+  let seq = 1;
+  for (const [key, segs] of buckets.entries()) {
+    const [floorCode, role, material, dnStr] = key.split('|');
+    const dnMm = Number(dnStr);
+    const spec = getPipeSpec(material as keyof typeof PIPE_MATERIALS, dnMm);
+    const sorted = [...segs].sort((a, b) => a.tag.localeCompare(b.tag));
+
+    let curSegs: typeof project.pipes = [];
+    let curLen = 0;
+    const flush = () => {
+      if (curSegs.length === 0) return;
+      const fittingsCount = curSegs.reduce((s, x) => s + x.fittings.reduce((fs, f) => fs + f.count, 0), 0);
+      const spoolId = `SPL-${floorCode}-${String(seq).padStart(3, '0')}`;
+      const bundleCode = `BND-${floorCode}-${role.slice(0, 3)}-${Math.ceil(seq / 4)}`;
+      spools.push({
+        spoolId,
+        bundleCode,
+        floorCode,
+        role,
+        material,
+        dnMm,
+        segmentCount: curSegs.length,
+        totalLengthM: Number(curLen.toFixed(2)),
+        weightKg: Number((curLen * spec.weightKgPerM).toFixed(1)),
+        fittingsCount,
+        pipeTags: curSegs.map((x) => x.tag),
+        label: `${spoolId} | ${floorCode} ${role} DN${dnMm} | ${curLen.toFixed(2)} m | ${curSegs.length} pç`,
+      });
+      seq++;
+      curSegs = [];
+      curLen = 0;
+    };
+
+    for (const seg of sorted) {
+      if (curSegs.length > 0 && (curSegs.length >= 6 || curLen + seg.lengthM > 12)) {
+        flush();
+      }
+      curSegs.push(seg);
+      curLen += seg.lengthM;
+    }
+    flush();
+  }
+
+  return spools;
+}
+
+export function spoolsToCsv(spools: PipeSpool[]): string {
+  const header = 'SpoolID;Bundle;Pavimento;Funcao;Material;DN_mm;Segmentos;Comp_Total_m;Peso_kg;Conexoes;Trechos;Etiqueta';
+  const rows = spools.map(
+    (s) =>
+      `${s.spoolId};${s.bundleCode};${s.floorCode};${s.role};${s.material};${s.dnMm};${s.segmentCount};${s.totalLengthM.toFixed(2)};${s.weightKg.toFixed(1)};${s.fittingsCount};"${s.pipeTags.join(', ')}";"${s.label}"`
+  );
+  return [header, ...rows].join('\n');
+}

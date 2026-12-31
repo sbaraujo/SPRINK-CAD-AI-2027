@@ -204,6 +204,8 @@ export interface PumpConfiguration {
   jockeyFlowLmin: number;
   jockeyHeadM: number;
   npshRequiredM: number;
+  customCurvePoints?: Array<{ flowLmin: number; headM: number; efficiencyPct?: number }>;
+  customCurveSource?: string;
 }
 
 export interface ReservoirConfiguration {

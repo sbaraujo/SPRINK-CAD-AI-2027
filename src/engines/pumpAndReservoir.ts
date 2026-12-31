@@ -24,6 +24,7 @@ export interface PumpOperatingAnalysis {
   overloadRatioPct: number; // NFPA 20 min 65%
   reservoirRequiredM3: number;
   reservoirAutonomyMin: number;
+  curveSource: 'FABRICANTE_CSV' | 'AJUSTE_QUADRATICO_NOMINAL';
   nfpa20Checks: Array<{
     rule: string;
     reference: string;
@@ -33,17 +34,73 @@ export interface PumpOperatingAnalysis {
   }>;
 }
 
-// Quadratic fit through (0, H0), (Qrated, Hrated), (1.5*Qrated, H150)
+export interface ParsedPumpCurveResult {
+  points: Array<{ flowLmin: number; headM: number; efficiencyPct?: number }>;
+  error?: string;
+}
+
+/**
+ * Parses a manufacturer pump curve CSV (columns: flow_lmin, head_m[, efficiency_pct]).
+ * Accepts comma or semicolon separators and optional header row.
+ */
+export function parsePumpCurveCsv(csvText: string): ParsedPumpCurveResult {
+  const raw = csvText.trim();
+  if (!raw) return { points: [], error: 'Ficheiro CSV vazio.' };
+  const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const points: Array<{ flowLmin: number; headM: number; efficiencyPct?: number }> = [];
+
+  for (const line of lines) {
+    const parts = line.split(/[;,\t]/).map((p) => p.trim().replace(',', '.'));
+    if (parts.length < 2) continue;
+    const q = Number(parts[0]);
+    const h = Number(parts[1]);
+    if (!Number.isFinite(q) || !Number.isFinite(h)) continue; // skip header
+    if (q < 0 || h < 0) {
+      return { points: [], error: 'Valores negativos inválidos na curva da bomba.' };
+    }
+    const eff = parts[2] !== undefined ? Number(parts[2]) : undefined;
+    points.push({
+      flowLmin: q,
+      headM: h,
+      efficiencyPct: eff !== undefined && Number.isFinite(eff) && eff > 0 && eff <= 100 ? eff : undefined,
+    });
+  }
+
+  if (points.length < 3) {
+    return { points: [], error: 'Forneça pelo menos 3 pontos válidos (caudal L/min, altura m[, eficiência %]).' };
+  }
+  points.sort((a, b) => a.flowLmin - b.flowLmin);
+  return { points };
+}
+
+// Piecewise-linear interpolation on imported manufacturer curve, or quadratic fit through (0, H0), (Qrated, Hrated), (1.5*Qrated, H150)
 export function evaluatePumpHeadM(pump: PumpConfiguration, flowLmin: number): number {
-  const q1 = Math.max(1, pump.ratedFlowLmin);
   const q = Math.max(0, flowLmin);
+  const custom = pump.customCurvePoints;
+  if (custom && custom.length >= 2) {
+    const sorted = [...custom].sort((a, b) => a.flowLmin - b.flowLmin);
+    if (q <= sorted[0].flowLmin) return Math.max(0, sorted[0].headM);
+    for (let i = 0; i < sorted.length - 1; i++) {
+      const p0 = sorted[i];
+      const p1 = sorted[i + 1];
+      if (q <= p1.flowLmin) {
+        const span = Math.max(1e-6, p1.flowLmin - p0.flowLmin);
+        const t = (q - p0.flowLmin) / span;
+        return Math.max(0, p0.headM + t * (p1.headM - p0.headM));
+      }
+    }
+    const last = sorted[sorted.length - 1];
+    const prev = sorted[sorted.length - 2];
+    const slope = (last.headM - prev.headM) / Math.max(1e-6, last.flowLmin - prev.flowLmin);
+    return Math.max(0, last.headM + slope * (q - last.flowLmin));
+  }
+
+  const q1 = Math.max(1, pump.ratedFlowLmin);
   const h0 = pump.shutoffHeadM;
   const h1 = pump.ratedHeadM;
   const h2 = pump.overloadHeadM;
 
   // H(x) = h0 + b*x + a*x^2 where x = Q / Qrated
-  // At x=1: b + a = h1 - h0
-  // At x=1.5: 1.5b + 2.25a = h2 - h0
   const x = q / q1;
   const d1 = h1 - h0;
   const d2 = h2 - h0;
@@ -174,6 +231,7 @@ export function analyzePumpAndSupply(
     overloadRatioPct,
     reservoirRequiredM3,
     reservoirAutonomyMin,
+    curveSource: pump.customCurvePoints && pump.customCurvePoints.length >= 2 ? 'FABRICANTE_CSV' : 'AJUSTE_QUADRATICO_NOMINAL',
     nfpa20Checks,
   };
 }

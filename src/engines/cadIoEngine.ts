@@ -18,6 +18,47 @@ import {
   DEFAULT_PUMP_ROOM,
 } from './fireProtectionExtras';
 
+export interface FileValidationResult {
+  valid: boolean;
+  sizeBytes: number;
+  error?: string;
+}
+
+/**
+ * Validates imported engineering files for size limits and basic format integrity
+ * before parsing (DXF, JSON, IFC, CSV).
+ */
+export function validateImportFile(
+  content: string,
+  kind: 'DXF' | 'JSON' | 'IFC' | 'CSV',
+  maxBytes = 20 * 1024 * 1024
+): FileValidationResult {
+  const sizeBytes = new Blob([content]).size;
+  if (!content || !content.trim()) {
+    return { valid: false, sizeBytes, error: `Ficheiro ${kind} vazio.` };
+  }
+  if (sizeBytes > maxBytes) {
+    return { valid: false, sizeBytes, error: `Ficheiro ${kind} (${(sizeBytes / 1024 / 1024).toFixed(1)} MB) excede o limite de ${(maxBytes / 1024 / 1024).toFixed(0)} MB.` };
+  }
+  if (kind === 'DXF' && !/ENTITIES/i.test(content)) {
+    return { valid: false, sizeBytes, error: 'DXF inválido ou corrompido: seção ENTITIES não encontrada.' };
+  }
+  if (kind === 'IFC' && (!content.includes('ISO-10303-21') || !content.includes('DATA;'))) {
+    return { valid: false, sizeBytes, error: 'IFC inválido: cabeçalho ISO-10303-21 / seção DATA ausentes.' };
+  }
+  if (kind === 'JSON') {
+    try {
+      const parsed = JSON.parse(content);
+      if (!parsed || typeof parsed !== 'object') {
+        return { valid: false, sizeBytes, error: 'JSON inválido: objeto raiz esperado.' };
+      }
+    } catch {
+      return { valid: false, sizeBytes, error: 'JSON corrompido: erro de sintaxe.' };
+    }
+  }
+  return { valid: true, sizeBytes };
+}
+
 export function exportFloorToDxf(project: SygmaProjectModel, floorId: string): string {
   const out: string[] = [];
   const push = (code: number, value: string | number) => {

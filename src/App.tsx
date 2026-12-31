@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   FolderOpen,
   PenTool,
@@ -20,7 +20,9 @@ import {
   Play,
   X,
   BookOpen,
+  LogOut,
 } from 'lucide-react';
+import { SplashAccessScreen, type AuthSession } from './components/SplashAccessScreen';
 import { useProjectStore } from './store/useProjectStore';
 import { detectInterferences } from './engines/interferenceEngine';
 import { CadCanvas2D } from './components/CadCanvas2D';
@@ -66,6 +68,7 @@ const NAV_ITEMS: Array<{
 ];
 
 export default function App() {
+  const [authSession, setAuthSession] = useState<AuthSession | null>(null);
   const {
     project,
     activeTab,
@@ -81,6 +84,21 @@ export default function App() {
     runHydraulics,
     setToast,
   } = useProjectStore();
+
+  const handleLogout = async () => {
+    const token = authSession?.token;
+    setAuthSession(null);
+    if (token) {
+      try {
+        await fetch('/api/access/logout', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      } catch {
+        // Session already cleared in memory
+      }
+    }
+  };
 
   const criticalClashCount = useMemo(
     () => detectInterferences(project).filter((c) => c.severity === 'CRITICA').length,
@@ -109,6 +127,10 @@ export default function App() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [undo, redo]);
+
+  if (!authSession) {
+    return <SplashAccessScreen onAuthenticated={setAuthSession} />;
+  }
 
   return (
     <div className="h-screen w-screen flex flex-col bg-[#0B0F17] text-[#E6ECF4] overflow-hidden">
@@ -164,6 +186,9 @@ export default function App() {
               ? `Pmin ${project.hydraulicResults.minSprinklerPressureBar.toFixed(2)} bar · ${project.hydraulicResults.totalDemandLmin.toFixed(0)} L/min`
               : 'Recálculo pendente'}
           </span>
+          <span className="hidden lg:inline text-[11px] font-mono text-[#CBD5E1] px-2 py-1 rounded bg-[#0B0F17] border border-[#1E293B] truncate max-w-[180px]" title={`${authSession.name} · ${authSession.maskedCpf}`}>
+            {authSession.name.split(' ')[0]} · {authSession.maskedCpf}
+          </span>
           <button
             onClick={runHydraulics}
             disabled={isCalculating}
@@ -171,6 +196,13 @@ export default function App() {
           >
             <Play className="w-3.5 h-3.5" />
             {isCalculating ? 'A calcular...' : 'Calcular'}
+          </button>
+          <button
+            onClick={handleLogout}
+            title="Bloquear e sair da sessão"
+            className="p-1.5 rounded text-[#94A3B8] hover:text-[#FCA5A5] hover:bg-[#2A1215] cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
           </button>
         </div>
       </header>
@@ -225,7 +257,7 @@ export default function App() {
             {activeTab === 'INTERFERENCIAS' && <ClashDetectionView />}
             {activeTab === 'MATERIAIS' && <MaterialsBoqView />}
             {activeTab === 'RELATORIOS' && <ReportsView />}
-            {activeTab === 'IA' && <AiCopilotView />}
+            {activeTab === 'IA' && <AiCopilotView authToken={authSession.token} />}
             {activeTab === 'GESTAO' && <ManagementView />}
             {activeTab === 'MANUAL' && <ManualView />}
           </div>

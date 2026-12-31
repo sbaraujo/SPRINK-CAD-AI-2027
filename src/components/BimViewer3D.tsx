@@ -2,12 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { ChevronDown, ChevronUp, Download } from 'lucide-react';
+import { ChevronDown, ChevronUp, Download, Upload } from 'lucide-react';
 import { useProjectStore } from '../store/useProjectStore';
 import { getPipeSpec } from '../engines/catalog';
 import { detectInterferences } from '../engines/interferenceEngine';
-import { exportProjectToIfc } from '../engines/bimIfcEngine';
-import { triggerFileDownload } from '../engines/cadIoEngine';
+import { exportProjectToIfc, importProjectFromIfc } from '../engines/bimIfcEngine';
+import { triggerFileDownload, validateImportFile } from '../engines/cadIoEngine';
 
 const _upVec = new THREE.Vector3(0, 1, 0);
 
@@ -26,7 +26,7 @@ function detectSoftwareGl(): boolean {
 }
 
 export const BimViewer3D: React.FC = () => {
-  const { project, activeFloorId, showAllFloorsIn3D, setShowAllFloorsIn3D, setSelected } = useProjectStore();
+  const { project, activeFloorId, showAllFloorsIn3D, setShowAllFloorsIn3D, setSelected, importIfcModel, setToast } = useProjectStore();
   const mountRef = useRef<HTMLDivElement>(null);
   const [colorMode, setColorMode] = useState<'ROLE' | 'VELOCITY' | 'PRESSURE'>('ROLE');
   const [showWalls, setShowWalls] = useState(true);
@@ -609,7 +609,7 @@ export const BimViewer3D: React.FC = () => {
               Colisões
             </button>
 
-            {/* IFC exports */}
+            {/* IFC exports & import */}
             <div className="flex items-center gap-1 pl-2 border-l border-[#1E293B]">
               <button
                 onClick={() => triggerFileDownload(`${project.metadata.code}_IFC4.ifc`, exportProjectToIfc(project, 'IFC4'))}
@@ -623,6 +623,31 @@ export const BimViewer3D: React.FC = () => {
               >
                 IFC 2x3
               </button>
+              <label className="flex items-center gap-1 px-2 py-1 rounded text-[11px] bg-[#064E3B]/70 border border-[#10B981]/50 text-[#A7F3D0] hover:bg-[#065F46] whitespace-nowrap cursor-pointer">
+                <Upload className="w-3 h-3" /> Importar IFC
+                <input
+                  type="file"
+                  accept=".ifc"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      const text = String(reader.result ?? '');
+                      const check = validateImportFile(text, 'IFC');
+                      if (!check.valid) {
+                        setToast({ text: check.error ?? 'Ficheiro IFC inválido.', tone: 'error' });
+                        return;
+                      }
+                      const parsed = importProjectFromIfc(text);
+                      importIfcModel(parsed);
+                    };
+                    reader.readAsText(file);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
             </div>
           </div>
         )}

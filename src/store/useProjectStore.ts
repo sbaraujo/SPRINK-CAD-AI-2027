@@ -50,6 +50,8 @@ import {
   DEFAULT_HYDRANT_CONFIG,
   DEFAULT_PUMP_ROOM,
 } from '../engines/fireProtectionExtras';
+import type { IfcImportResult } from '../engines/bimIfcEngine';
+import { validateImportFile } from '../engines/cadIoEngine';
 
 const STORAGE_KEY = 'sygma_sprinkcad_pro_2027_v2';
 
@@ -103,6 +105,7 @@ interface StoreState {
   startBlankProject: () => void;
   loadTemplate: (kind: 'MULTIFLOOR' | 'LOOP' | 'TOWER_PODIUM') => void;
   importProjectJson: (jsonText: string) => void;
+  importIfcModel: (res: IfcImportResult) => void;
   updateMetadata: (patch: Partial<SygmaProjectMetadata>, invalidateHydro?: boolean) => void;
   createSnapshot: (label: string, summary?: string) => void;
   restoreSnapshot: (snapshotId: string) => void;
@@ -360,6 +363,11 @@ export const useProjectStore = create<StoreState>((set, get) => {
     },
 
     importProjectJson: (jsonText) => {
+      const check = validateImportFile(jsonText, 'JSON');
+      if (!check.valid) {
+        set({ toastMessage: { text: check.error ?? 'Ficheiro JSON inválido.', tone: 'error' } });
+        return;
+      }
       try {
         const parsed = JSON.parse(jsonText) as SygmaProjectModel;
         if (!parsed.schemaVersion || !Array.isArray(parsed.floors) || !Array.isArray(parsed.pipes)) {
@@ -378,6 +386,62 @@ export const useProjectStore = create<StoreState>((set, get) => {
         set({
           toastMessage: { text: `Erro ao importar projeto: ${e instanceof Error ? e.message : 'JSON inválido'}.`, tone: 'error' },
         });
+      }
+    },
+
+    importIfcModel: (res) => {
+      if (!res.ok) {
+        set({ toastMessage: { text: res.error ?? 'Falha ao importar ficheiro IFC.', tone: 'error' } });
+        return;
+      }
+      if (
+        res.floorsImported === 0 &&
+        res.pipesImported === 0 &&
+        res.sprinklersImported === 0 &&
+        res.hydrantsImported === 0 &&
+        res.archImported === 0
+      ) {
+        set({
+          toastMessage: {
+            text: res.warnings[0] ?? 'Nenhuma entidade compatível encontrada no IFC.',
+            tone: 'warning',
+          },
+        });
+        return;
+      }
+      commit(
+        (prev) => {
+          const nextFloors = res.floors.length > 0 ? res.floors : prev.floors;
+          const validFloorIds = new Set(nextFloors.map((f) => f.id));
+          const fallbackFloorId = nextFloors[0]?.id ?? 'FL-00';
+          const remapFloor = (fid: string) => (validFloorIds.has(fid) ? fid : fallbackFloorId);
+          return {
+            ...prev,
+            floors: nextFloors,
+            archElements: res.archElements.map((a) => ({ ...a, floorId: remapFloor(a.floorId) })),
+            nodes: res.nodes.map((n) => ({ ...n, floorId: remapFloor(n.floorId) })),
+            pipes: res.pipes.map((p) => ({ ...p, floorId: remapFloor(p.floorId) })),
+            sprinklers: res.sprinklers.map((s) => ({ ...s, floorId: remapFloor(s.floorId) })),
+            hydrants: res.hydrants.map((h) => ({ ...h, floorId: remapFloor(h.floorId) })),
+          };
+        },
+        true,
+        {
+          objectType: 'IMPORT',
+          objectId: res.schema,
+          field: 'IFC_ROUNDTRIP',
+          prevVal: '—',
+          newVal: `${res.floorsImported} pisos / ${res.pipesImported} tubos / ${res.sprinklersImported} SPK / ${res.hydrantsImported} HID`,
+        },
+        {
+          text:
+            `IFC (${res.schema}) importado: ${res.floorsImported} pisos, ${res.pipesImported} tubos, ${res.sprinklersImported} SPK, ${res.hydrantsImported} HID` +
+            (res.warnings.length > 0 ? ` · ${res.warnings.length} aviso(s).` : '.'),
+          tone: res.warnings.length > 0 ? 'warning' : 'success',
+        }
+      );
+      if (res.floors.length > 0) {
+        set({ activeFloorId: res.floors[0].id, selected: null });
       }
     },
 

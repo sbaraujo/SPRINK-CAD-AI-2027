@@ -29,7 +29,9 @@ import {
   generateTechnicalPdfReport,
   importDxfText,
   triggerFileDownload,
+  validateImportFile,
 } from '../engines/cadIoEngine';
+import { SYSTEM_AUDIT_INVENTORY } from '../engines/normativeLibrary';
 import {
   countNonOrthogonalPipes,
   DEFAULT_NFPA13_SIZING_OPTIONS,
@@ -219,7 +221,12 @@ export const ArchitectureImportView: React.FC = () => {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
-      const text = String(reader.result);
+      const text = String(reader.result ?? '');
+      const check = validateImportFile(text, 'DXF');
+      if (!check.valid) {
+        setToast({ text: check.error ?? 'Ficheiro DXF inválido.', tone: 'error' });
+        return;
+      }
       const els = importDxfText(text, activeFloorId, dxfUnitFactor);
       if (els.length === 0) {
         setToast({ text: 'Nenhuma entidade LINE ou LWPOLYLINE encontrada no DXF.', tone: 'warning' });
@@ -1184,6 +1191,57 @@ export const ManagementView: React.FC = () => {
             ))}
           </tbody>
         </table>
+      </div>
+
+      {/* Technical Audit & 6-Tier Inventory */}
+      <div className="p-4 rounded-lg bg-[#0F1623] border border-[#1E293B] space-y-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-semibold text-white">Auditoria Técnica &amp; Inventário de Funcionalidades (6 Níveis)</h3>
+            <p className="text-[#94A3B8]">
+              Classificação factual e rastreável de cada subsistema. Integrações nativas com software CAD/BIM proprietário exigem SDK externo.
+            </p>
+          </div>
+          <span className="font-mono text-[11px] text-[#38BDF8]">{SYSTEM_AUDIT_INVENTORY.length} subsistemas</span>
+        </div>
+        <div className="rounded bg-[#0B0F17] border border-[#1E293B] overflow-x-auto">
+          <table className="w-full text-left text-[11px]">
+            <thead className="bg-[#111824] text-[#94A3B8] border-b border-[#1E293B]">
+              <tr>
+                <th className="px-3 py-2 font-medium">Subsistema</th>
+                <th className="px-3 py-2 font-medium">Capacidade</th>
+                <th className="px-3 py-2 font-medium">Classificação</th>
+                <th className="px-3 py-2 font-medium">Evidência / Limite</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#1E293B]">
+              {SYSTEM_AUDIT_INVENTORY.map((item) => {
+                const badgeClass =
+                  item.classification === 'IMPLEMENTADA_TESTADA'
+                    ? 'bg-[#064E3B]/70 text-[#6EE7B7]'
+                    : item.classification === 'IMPLEMENTADA_PARCIAL'
+                    ? 'bg-[#78350F]/60 text-[#FCD34D]'
+                    : item.classification === 'SDK_EXTERNO'
+                    ? 'bg-[#3B0764]/70 text-[#E9D5FF]'
+                    : item.classification === 'NAO_IMPLEMENTADA'
+                    ? 'bg-[#7F1D1D]/70 text-[#FECACA]'
+                    : 'bg-[#1E293B] text-[#CBD5E1]';
+                return (
+                  <tr key={item.subsystem}>
+                    <td className="px-3 py-2 font-semibold text-white whitespace-nowrap">{item.subsystem}</td>
+                    <td className="px-3 py-2 text-[#CBD5E1]">{item.capability}</td>
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      <span className={`px-2 py-0.5 rounded font-mono text-[10px] ${badgeClass}`}>
+                        {item.classification}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2 font-mono text-[#94A3B8]">{item.evidence}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );

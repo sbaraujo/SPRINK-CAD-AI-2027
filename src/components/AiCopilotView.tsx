@@ -12,7 +12,7 @@ const QUICK_PROMPTS = [
   'Explique o estado normativo e os itens pendentes de revisão.',
 ];
 
-export const AiCopilotView: React.FC = () => {
+export const AiCopilotView: React.FC<{ authToken?: string }> = ({ authToken }) => {
   const { project, addAiEntry, approveAiAction, rejectAiAction } = useProjectStore();
   const [prompt, setPrompt] = useState('');
   const [loading, setLoading] = useState(false);
@@ -70,7 +70,10 @@ export const AiCopilotView: React.FC = () => {
 
       const res = await fetch('/api/ai/copilot', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        },
         body: JSON.stringify({ prompt: clean, projectContext }),
       });
       const data = await res.json();

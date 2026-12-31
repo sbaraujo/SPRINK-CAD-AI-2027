@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Download, Wrench, AlertOctagon, CheckCircle2, Box, RefreshCw } from 'lucide-react';
 import { useProjectStore } from '../store/useProjectStore';
 import { detectInterferences } from '../engines/interferenceEngine';
-import { boqToCsv, boqToExcelSpreadsheet, generateProjectBoq } from '../engines/materialsEngine';
+import { boqToCsv, boqToExcelSpreadsheet, generateFabricationSpools, generateProjectBoq, spoolsToCsv } from '../engines/materialsEngine';
 import { triggerFileDownload } from '../engines/cadIoEngine';
 
 export const ClashDetectionView: React.FC = () => {
@@ -92,6 +92,7 @@ export const MaterialsBoqView: React.FC = () => {
   const { project, updateMetadata, fetchLiveEurBrlRate } = useProjectStore();
   const [fxLoading, setFxLoading] = useState(false);
   const boq = useMemo(() => generateProjectBoq(project), [project]);
+  const spools = useMemo(() => generateFabricationSpools(project), [project]);
 
   const handleRefreshFx = async () => {
     setFxLoading(true);
@@ -264,6 +265,63 @@ export const MaterialsBoqView: React.FC = () => {
           </div>
         ) : (
           <p className="text-xs text-[#64748B]">Sem tubagens para otimizar corte em barras de 6 m.</p>
+        )}
+      </div>
+
+      {/* Fabrication Spools & Bundles */}
+      <div className="p-4 rounded-lg bg-[#0F1623] border border-[#1E293B] space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div>
+            <h3 className="font-semibold text-white">Spools e Fabricação (Etiquetas / Bundles)</h3>
+            <p className="text-[#94A3B8]">
+              Agrupamento por piso, função, material e DN (máx. 6 trechos ou 12,0 m por spool):{' '}
+              <span className="font-mono text-white">{spools.length} spool(s)</span>
+            </p>
+          </div>
+          {spools.length > 0 && (
+            <button
+              onClick={() => triggerFileDownload(`${project.metadata.code}_SPOOLS.csv`, spoolsToCsv(spools), 'text/csv;charset=utf-8')}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#1E293B] text-xs font-medium text-[#38BDF8] hover:bg-[#334155] cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" /> Exportar Spools CSV
+            </button>
+          )}
+        </div>
+        {spools.length > 0 ? (
+          <div className="rounded bg-[#0B0F17] border border-[#1E293B] overflow-x-auto max-h-64 overflow-y-auto">
+            <table className="w-full text-left text-[11px] font-mono tabular-nums">
+              <thead className="bg-[#111824] text-[#94A3B8] sticky top-0 border-b border-[#1E293B]">
+                <tr>
+                  <th className="px-3 py-2 font-medium">Spool</th>
+                  <th className="px-3 py-2 font-medium">Bundle</th>
+                  <th className="px-3 py-2 font-medium">Piso</th>
+                  <th className="px-3 py-2 font-medium">Função</th>
+                  <th className="px-3 py-2 font-medium">DN</th>
+                  <th className="px-3 py-2 font-medium text-right">Pç</th>
+                  <th className="px-3 py-2 font-medium text-right">Comp.</th>
+                  <th className="px-3 py-2 font-medium text-right">Peso</th>
+                  <th className="px-3 py-2 font-medium text-right">Conex.</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#1E293B]">
+                {spools.map((sp) => (
+                  <tr key={sp.spoolId}>
+                    <td className="px-3 py-1.5 text-white">{sp.spoolId}</td>
+                    <td className="px-3 py-1.5 text-[#94A3B8]">{sp.bundleCode}</td>
+                    <td className="px-3 py-1.5 text-[#CBD5E1]">{sp.floorCode}</td>
+                    <td className="px-3 py-1.5 text-[#94A3B8]">{sp.role}</td>
+                    <td className="px-3 py-1.5 text-[#38BDF8]">DN{sp.dnMm}</td>
+                    <td className="px-3 py-1.5 text-right text-white">{sp.segmentCount}</td>
+                    <td className="px-3 py-1.5 text-right text-[#CBD5E1]">{sp.totalLengthM.toFixed(2)} m</td>
+                    <td className="px-3 py-1.5 text-right text-[#CBD5E1]">{sp.weightKg.toFixed(1)} kg</td>
+                    <td className="px-3 py-1.5 text-right text-[#94A3B8]">{sp.fittingsCount}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="text-xs text-[#64748B]">Sem tubagens para gerar spools de fabricação.</p>
         )}
       </div>
     </div>

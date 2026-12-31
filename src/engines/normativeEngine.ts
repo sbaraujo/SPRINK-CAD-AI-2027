@@ -1,23 +1,15 @@
-import type { ComplianceCheckItem, NormativeStandardId, SygmaProjectModel } from '../types/projectModel';
+import type { ComplianceCheckItem, SygmaProjectModel } from '../types/projectModel';
 import { HAZARD_DESIGN_CRITERIA } from './catalog';
 import { computeFluidDeliveryTime } from './hydraulicEngine';
 import { detectInterferences } from './interferenceEngine';
 import { analyzePumpAndSupply } from './pumpAndReservoir';
 import { analyzeRemoteArea, analyzeZoneCoverage } from './sprinklerLayout';
 import { barToMeterH2O } from './units';
-
-const STANDARD_EDITIONS: Record<NormativeStandardId, string> = {
-  NFPA13: 'Referência indicativa (NFPA 13 — edição configurável)',
-  NFPA20: 'Referência indicativa (NFPA 20 — edição configurável)',
-  NBR10897: 'Referência indicativa (ABNT NBR 10897 — edição configurável)',
-  EN12845: 'Referência indicativa (EN 12845 — edição configurável)',
-  UNI10779: 'Referência indicativa (UNI 10779 — redes de hidrantes)',
-  CUSTOM: 'Critério personalizado definido pelo projetista',
-};
+import { getNormativeEditionLabel } from './normativeLibrary';
 
 export function runNormativeAudit(project: SygmaProjectModel): ComplianceCheckItem[] {
   const std = project.metadata.standard;
-  const edition = STANDARD_EDITIONS[std];
+  const edition = getNormativeEditionLabel(std);
   const items: ComplianceCheckItem[] = [];
   const res = project.hydraulicResults;
 
@@ -149,7 +141,7 @@ export function runNormativeAudit(project: SygmaProjectModel): ComplianceCheckIt
     items.push({
       id: 'NORM-04',
       standard: 'NFPA20',
-      edition: STANDARD_EDITIONS.NFPA20,
+      edition: getNormativeEditionLabel('NFPA20'),
       reference: 'Curva de bomba e reserva de água',
       category: 'NORMATIVA',
       rule: 'Capacidade do reservatório para autonomia mínima',
@@ -171,7 +163,7 @@ export function runNormativeAudit(project: SygmaProjectModel): ComplianceCheckIt
     items.push({
       id: 'NORM-NPSH',
       standard: 'NFPA20',
-      edition: STANDARD_EDITIONS.NFPA20,
+      edition: getNormativeEditionLabel('NFPA20'),
       reference: 'Verificação de cavitação (NPSHa vs. NPSHr)',
       category: 'NORMATIVA',
       rule: 'Margem NPSH disponível acima do requerido pela bomba',
