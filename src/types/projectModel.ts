@@ -1,0 +1,490 @@
+export type HazardClass = 'LH' | 'OH1' | 'OH2' | 'OH3' | 'EH1' | 'EH2';
+
+export type NormativeStandardId = 'NFPA13' | 'NFPA20' | 'NBR10897' | 'EN12845' | 'UNI10779' | 'CUSTOM';
+
+export type SprinklerSystemType = 'WET' | 'DRY' | 'DELUGE' | 'FOAM' | 'PREACTION' | 'MIXED';
+
+export type RoofType = 'FLAT' | 'SINGLE_SLOPE' | 'GABLE';
+
+export type NetworkTopologyType = 'TREE' | 'LOOP' | 'GRID';
+
+export type HydraulicMethod = 'HAZEN_WILLIAMS' | 'DARCY_WEISBACH';
+
+export type SprinklerOrientation = 'PENDENT' | 'UPRIGHT' | 'SIDEWALL' | 'ESFR';
+
+export type PipeMaterialId = 'STEEL_SCH40' | 'STEEL_SCH10' | 'GALVANIZED' | 'CPVC';
+
+export type PipeRole = 'RISER' | 'MAIN' | 'CROSS_MAIN' | 'BRANCH' | 'DROP' | 'HEADER';
+
+export type ElementValidationState = 'PENDING' | 'CONFIRMED' | 'MODIFIED';
+
+export type CadLayerId =
+  | 'ARCH_WALLS'
+  | 'ARCH_DOORS'
+  | 'STRUCT_BEAMS'
+  | 'STRUCT_COLUMNS'
+  | 'ZONES'
+  | 'SPRINKLERS'
+  | 'PIPES_MAIN'
+  | 'PIPES_BRANCH'
+  | 'EQUIPMENT'
+  | 'DIMENSIONS'
+  | 'ANNOTATIONS'
+  | 'UNDERLAY';
+
+export type UnitSystem = 'SI' | 'IMPERIAL';
+
+export interface Point2D {
+  x: number; // meters
+  y: number; // meters
+}
+
+export interface Point3D {
+  x: number;
+  y: number;
+  z: number; // elevation in meters
+}
+
+export interface CadLayer {
+  id: CadLayerId;
+  name: string;
+  color: string;
+  lineWidth: number;
+  dashed?: boolean;
+  visible: boolean;
+  locked: boolean;
+}
+
+export interface BuildingFloor {
+  id: string;
+  name: string;
+  code: string;
+  levelIndex: number;
+  elevation: number; // meters above datum
+  height: number; // floor-to-slab height (m)
+  ceilingHeight: number; // clear ceiling height (m)
+  roofSlopeDeg: number; // roof/ceiling slope degrees
+  roofType?: RoofType; // flat, 1-slope (uma água), or 2-slope gable (duas águas)
+  roofRidgeAxis?: 'X' | 'Y'; // ridge orientation (or slope axis for SINGLE_SLOPE)
+  remoteAreaPolygon?: Point2D[]; // user-drawn remote calculation area on this floor
+  underlay?: BlueprintUnderlay;
+}
+
+export interface BlueprintUnderlay {
+  id: string;
+  fileName: string;
+  dataUrl: string;
+  widthPx: number;
+  heightPx: number;
+  scaleMetersPerPx: number;
+  offsetX: number;
+  offsetY: number;
+  rotationDeg: number;
+  opacity: number;
+  calibrated: boolean;
+  calibrationNote?: string;
+}
+
+export interface CompartmentZone {
+  id: string;
+  floorId: string;
+  name: string;
+  hazardClass: HazardClass;
+  polygon: Point2D[];
+  areaM2: number;
+  designDensityMmMin: number; // mm/min
+  designAreaM2: number; // m²
+  hoseAllowanceLmin: number;
+  durationMin: number;
+  color: string;
+  validationState: ElementValidationState;
+  recognitionConfidence?: number; // 0..1 when detected from blueprint
+  origin: 'MANUAL' | 'IMPORTED' | 'DETECTED';
+}
+
+export interface ArchitecturalElement {
+  id: string;
+  floorId: string;
+  type: 'WALL' | 'DOOR' | 'WINDOW' | 'COLUMN' | 'BEAM' | 'OBSTACLE' | 'STAIR';
+  layerId: CadLayerId;
+  name: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  width: number; // thickness or beam flange width (m)
+  height: number; // element height or beam depth (m)
+  elevationBase: number; // meters relative to floor elevation
+  validationState: ElementValidationState;
+  recognitionConfidence?: number;
+  origin: 'MANUAL' | 'IMPORTED' | 'DETECTED';
+}
+
+export interface SprinklerHead {
+  id: string;
+  tag: string;
+  floorId: string;
+  zoneId?: string;
+  x: number;
+  y: number;
+  elevation: number; // absolute Z in meters
+  kFactorMetric: number; // L/min / sqrt(bar)
+  orientation: SprinklerOrientation;
+  temperatureC: number;
+  manufacturer: string;
+  model: string;
+  connectionDn: number; // mm
+  coverageAreaM2: number;
+  activeInRemoteArea: boolean;
+  minPressureBar: number;
+  validationState: ElementValidationState;
+}
+
+export interface PipeFittingLoss {
+  type: 'ELBOW_90' | 'ELBOW_45' | 'TEE_RUN' | 'TEE_BRANCH' | 'GATE_VALVE' | 'CHECK_VALVE' | 'ALARM_VALVE' | 'REDUCER';
+  count: number;
+}
+
+export interface PipeNode {
+  id: string;
+  tag: string;
+  floorId: string;
+  x: number;
+  y: number;
+  z: number; // absolute elevation (m)
+  nodeType: 'JUNCTION' | 'SPRINKLER' | 'SOURCE' | 'PUMP_SUCTION' | 'PUMP_DISCHARGE' | 'RESERVOIR' | 'RISER_BASE' | 'RISER_TOP';
+  sprinklerId?: string;
+  equipmentId?: string;
+  fixedPressureBar?: number; // boundary condition for source/reservoir
+  demandLmin?: number; // external demand (e.g., hydrant/hose allowance)
+}
+
+export interface PipeSegment {
+  id: string;
+  tag: string;
+  floorId: string;
+  startNodeId: string;
+  endNodeId: string;
+  nominalDiameterMm: number; // DN
+  internalDiameterMm: number; // exact ID from catalog
+  material: PipeMaterialId;
+  role: PipeRole;
+  cFactor: number; // Hazen-Williams C
+  roughnessMm: number; // Darcy-Weisbach absolute roughness ε (mm)
+  lengthM: number; // geometric 3D length
+  equivalentLengthM: number; // fittings equivalent length
+  fittings: PipeFittingLoss[];
+}
+
+export interface FireEquipment {
+  id: string;
+  tag: string;
+  floorId: string;
+  type: 'PUMP' | 'RESERVOIR' | 'ALARM_VALVE' | 'HYDRANT' | 'EXTINGUISHER' | 'DETECTOR' | 'RISER_VALVE';
+  name: string;
+  x: number;
+  y: number;
+  elevation: number;
+  specs: Record<string, string | number>;
+}
+
+export interface PumpConfiguration {
+  id: string;
+  name: string;
+  manufacturer: string;
+  model: string;
+  ratedFlowLmin: number;
+  ratedHeadM: number; // head at 100% flow (m)
+  shutoffHeadM: number; // head at 0% flow (<= 140% rated)
+  overloadHeadM: number; // head at 150% flow (>= 65% rated)
+  efficiencyPct: number;
+  suctionPressureBar: number;
+  driverType: 'ELECTRIC' | 'DIESEL';
+  jockeyFlowLmin: number;
+  jockeyHeadM: number;
+  npshRequiredM: number;
+}
+
+export interface ReservoirConfiguration {
+  id: string;
+  name: string;
+  type: 'GROUND_TANK' | 'ELEVATED_TANK' | 'UNDERGROUND' | 'CITY_MAIN';
+  usableVolumeM3: number;
+  waterLevelM: number; // free surface elevation (m)
+  bottomElevationM: number;
+  durationRequiredMin: number;
+  refillRateLmin: number;
+  staticPressureBar?: number; // for city main
+}
+
+export interface CadAnnotation {
+  id: string;
+  floorId: string;
+  layerId: CadLayerId;
+  type: 'TEXT' | 'DIMENSION' | 'LINE' | 'RECTANGLE' | 'CIRCLE';
+  x1: number;
+  y1: number;
+  x2?: number;
+  y2?: number;
+  radius?: number;
+  text?: string;
+}
+
+export interface HydraulicNodeResult {
+  nodeId: string;
+  tag: string;
+  elevationM: number;
+  pressureBar: number;
+  headM: number;
+  demandLmin: number;
+  sprinklerFlowLmin: number;
+  status: 'OK' | 'LOW_PRESSURE' | 'HIGH_PRESSURE' | 'DISCONNECTED';
+}
+
+export interface HydraulicPipeResult {
+  pipeId: string;
+  tag: string;
+  startNodeId: string;
+  endNodeId: string;
+  lengthM: number;
+  equivalentLengthM: number;
+  internalDiameterMm: number;
+  material: PipeMaterialId;
+  flowLmin: number; // signed (+ start->end, - end->start)
+  velocityMs: number;
+  frictionLossBar: number;
+  frictionLossPerMeterBar: number;
+  elevationDeltaBar: number;
+  pressureInBar: number;
+  pressureOutBar: number;
+  reynoldsNumber: number;
+  frictionFactor: number;
+  velocityPressureBar?: number;
+  status: 'OK' | 'HIGH_VELOCITY' | 'EXCESSIVE_LOSS' | 'ZERO_FLOW';
+}
+
+export interface SolverComparisonSummary {
+  primarySolver: string;
+  referenceSolver: string;
+  executed: boolean;
+  maxFlowDiffLmin: number;
+  maxPressureDiffBar: number;
+  loopCount: number;
+  maxLoopClosureErrorM: number;
+  notes: string;
+}
+
+export interface MonteCarloResult {
+  samples: number;
+  cFactorMean: number;
+  cFactorStdDev: number;
+  demandFactorStdDev: number;
+  pressureP5Bar: number;
+  pressureP50Bar: number;
+  pressureP95Bar: number;
+  flowP5Lmin: number;
+  flowP50Lmin: number;
+  flowP95Lmin: number;
+  probabilityBelowMinPct: number;
+  histogram: { binLabel: string; count: number }[];
+  limitations: string;
+}
+
+export interface HydraulicRunResult {
+  version: number;
+  calculatedAt: string;
+  engineVersion: string;
+  method: HydraulicMethod;
+  converged: boolean;
+  iterations: number;
+  maxMassResidualLmin: number;
+  maxEnergyResidualM: number;
+  disconnectedNodeIds: string[];
+  totalDemandLmin: number;
+  sprinklerDemandLmin: number;
+  hoseAllowanceLmin: number;
+  minSprinklerPressureBar: number;
+  maxSprinklerPressureBar: number;
+  mostRemoteNodeId: string;
+  sourcePressureRequiredBar: number;
+  maxVelocityMs: number;
+  totalFrictionLossBar: number;
+  nodeResults: Record<string, HydraulicNodeResult>;
+  pipeResults: Record<string, HydraulicPipeResult>;
+  criticalPathNodeIds: string[];
+  comparison: SolverComparisonSummary;
+  warnings: string[];
+}
+
+export type ComplianceStatus =
+  | 'CONFORME'
+  | 'NAO_CONFORME'
+  | 'PENDENTE'
+  | 'NAO_APLICAVEL'
+  | 'REVISAO_PROFISSIONAL';
+
+export type CheckCategory = 'MATEMATICA' | 'GEOMETRICA' | 'NORMATIVA' | 'PROFISSIONAL';
+
+export interface ComplianceCheckItem {
+  id: string;
+  standard: NormativeStandardId;
+  edition: string;
+  reference: string;
+  category: CheckCategory;
+  rule: string;
+  parameter: string;
+  measuredValue: string;
+  targetValue: string;
+  status: ComplianceStatus;
+  evidence: string;
+  remediationHint?: string;
+  remediationAction?: {
+    type: 'UPGRADE_PIPE_DN' | 'SET_PUMP_HEAD' | 'ADJUST_SPRINKLER_MIN_P' | 'INCREASE_RESERVOIR';
+    targetId?: string;
+    value?: number;
+    label: string;
+  };
+}
+
+export interface ClashItem {
+  id: string;
+  floorId: string;
+  pipeId: string;
+  pipeTag: string;
+  elementId: string;
+  elementName: string;
+  elementType: ArchitecturalElement['type'];
+  classification: 'INTERFERENCIA_FISICA' | 'PROXIMIDADE' | 'CONFLITO_POTENCIAL' | 'MANUTENCAO';
+  severity: 'CRITICA' | 'MEDIA' | 'AVISO';
+  clearanceMm: number;
+  location: Point3D;
+  proposedElevationOffsetM: number;
+  description: string;
+}
+
+export interface ChangeLogEntry {
+  id: string;
+  timestamp: string;
+  author: string;
+  objectType: string;
+  objectId: string;
+  field: string;
+  previousValue: string;
+  newValue: string;
+  reason?: string;
+  invalidatedHydraulics: boolean;
+}
+
+export interface ProjectVersionSnapshot {
+  id: string;
+  label: string;
+  createdAt: string;
+  author: string;
+  summary: string;
+  modelDigest: string;
+  sprinklerCount: number;
+  pipeCount: number;
+  totalDemandLmin?: number;
+  serializedState: string;
+}
+
+export interface AiRecommendation {
+  id: string;
+  createdAt: string;
+  prompt: string;
+  response: string;
+  classification: 'DADOS_PROJETO' | 'CALCULO' | 'RECOMENDACAO' | 'AVISO';
+  status: 'PENDENTE' | 'APROVADA' | 'REVERTIDA' | 'REJEITADA';
+  proposedAction?: {
+    type: 'OPTIMIZE_PIPES' | 'AUTO_SPRINKLERS' | 'RESOLVE_CLASHES' | 'RUN_HYDRAULICS' | 'SET_METHOD';
+    label: string;
+    payload?: Record<string, string | number>;
+  };
+}
+
+export interface SygmaProjectMetadata {
+  id: string;
+  name: string;
+  code: string;
+  client: string;
+  company: string;
+  engineerName: string;
+  engineerLicense: string;
+  location: string;
+  revision: string;
+  updatedAt: string;
+  createdAt: string;
+  standard: NormativeStandardId;
+  jurisdiction: string;
+  unitSystem: UnitSystem;
+  currency: 'EUR' | 'BRL' | 'USD';
+  wasteFactorPct: number;
+  laborCostPct: number;
+  hydraulicMethod: HydraulicMethod;
+  fluidTempC: number;
+  minSprinklerPressureBar: number;
+  maxVelocityMs: number;
+  hoseAllowanceLmin: number;
+  topologyType: NetworkTopologyType;
+  systemType?: SprinklerSystemType;
+  commodityClass?: string;
+  notes: string;
+}
+
+export interface SygmaProjectModel {
+  schemaVersion: string;
+  metadata: SygmaProjectMetadata;
+  layers: CadLayer[];
+  floors: BuildingFloor[];
+  zones: CompartmentZone[];
+  archElements: ArchitecturalElement[];
+  sprinklers: SprinklerHead[];
+  nodes: PipeNode[];
+  pipes: PipeSegment[];
+  equipment: FireEquipment[];
+  annotations: CadAnnotation[];
+  pump: PumpConfiguration;
+  reservoir: ReservoirConfiguration;
+  modelRevision: number;
+  hydraulicResults: HydraulicRunResult | null;
+  hydraulicResultsRevision: number; // matches modelRevision when valid
+  hydraulicResultsValid: boolean;
+  changeLog: ChangeLogEntry[];
+  snapshots: ProjectVersionSnapshot[];
+  aiHistory: AiRecommendation[];
+}
+
+export type ActiveWorkspaceTab =
+  | 'PROJETO'
+  | 'CAD'
+  | 'ARQUITETURA'
+  | 'SPRINKLERS'
+  | 'TUBAGENS'
+  | 'HIDRAULICA'
+  | 'BOMBAS'
+  | 'NORMAS'
+  | 'BIM3D'
+  | 'INTERFERENCIAS'
+  | 'MATERIAIS'
+  | 'RELATORIOS'
+  | 'IA'
+  | 'GESTAO'
+  | 'MANUAL';
+
+export type CadTool =
+  | 'SELECT'
+  | 'PAN'
+  | 'ZOOM_WINDOW'
+  | 'WALL'
+  | 'BEAM'
+  | 'COLUMN'
+  | 'DOOR'
+  | 'ZONE'
+  | 'ZONE_POLY'
+  | 'REMOTE_AREA'
+  | 'SPRINKLER'
+  | 'PIPE'
+  | 'DIMENSION'
+  | 'TEXT'
+  | 'CALIBRATE'
+  | 'DELETE';

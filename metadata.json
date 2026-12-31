@@ -1,0 +1,6 @@
+{
+  "name": "SYGMA SprinkCAD AI",
+  "description": "Plataforma integrada de engenharia CAD 2D/3D, cálculo hidráulico, projeto de sprinklers, BIM IFC, auditoria normativa, BOQ e copiloto de IA.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

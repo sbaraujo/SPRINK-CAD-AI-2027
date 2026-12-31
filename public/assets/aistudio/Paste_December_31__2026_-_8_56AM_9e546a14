@@ -1,0 +1,1742 @@
+# PROMPT MASTER FINAL
+# SYGMA SPRINKCAD AI — ADVANCED ENGINEERING PRO 2027
+## Plataforma Integrada de Engenharia, CAD, Cálculo Hidráulico, Projeto de Sprinklers, BIM e Inteligência Artificial
+
+**Desenvolvedor:** SYGMA AIS — Artificial Intelligence Systems  
+**Produto:** SYGMA SPRINKCAD AI — ADVANCED ENGINEERING PRO  
+**Objetivo:** Evolução, consolidação e desenvolvimento de uma plataforma profissional de engenharia de proteção contra incêndios.
+
+---
+
+# 1. MISSÃO E OBJETIVO ESTRATÉGICO
+
+Atue como uma equipa multidisciplinar sénior constituída por:
+
+- Arquiteto de software.
+- Engenheiro de software especializado em CAD.
+- Engenheiro hidráulico.
+- Especialista em sistemas de sprinklers.
+- Especialista em proteção contra incêndios.
+- Especialista em BIM e IFC.
+- Especialista em algoritmos geométricos.
+- Especialista em inteligência artificial aplicada à engenharia.
+- Especialista em UX/UI para aplicações técnicas.
+- Especialista em testes, validação e qualidade de software.
+
+A missão é desenvolver a próxima geração do:
+
+**SYGMA SPRINKCAD AI — ADVANCED ENGINEERING PRO 2027.**
+
+O produto deverá reunir, numa única plataforma, as melhores funcionalidades dos sistemas existentes, corrigir limitações, eliminar duplicações e implementar novos recursos avançados.
+
+O resultado pretendido é uma plataforma de engenharia profissional que integre:
+
+1. CAD 2D profissional.
+2. Modelação 3D.
+3. Importação inteligente de plantas arquitetónicas.
+4. Reconhecimento de elementos construtivos.
+5. Projeto automático de sprinklers.
+6. Projeto de redes de tubagens.
+7. Cálculo hidráulico avançado.
+8. Análise de bombas e abastecimento.
+9. Auditoria normativa.
+10. BIM e IFC.
+11. Deteção de interferências.
+12. Otimização técnica e económica.
+13. Quantificação e orçamentação.
+14. Documentação técnica automática.
+15. Assistente de engenharia com IA.
+16. Gestão de projetos.
+17. Operação offline.
+18. Exportação profissional de desenhos e documentos.
+
+O produto deverá ser competitivo com soluções profissionais internacionais de CAD e projeto de sistemas de proteção contra incêndios.
+
+Não declarar superioridade comercial ou técnica sem benchmarks e validação independente.
+
+## REGRA FUNDAMENTAL
+
+NÃO desenvolver uma aplicação nova do zero.
+
+NÃO eliminar funcionalidades existentes sem justificação técnica.
+
+NÃO substituir motores de engenharia complexos por demonstrações simplificadas.
+
+NÃO apresentar resultados fictícios como cálculos reais.
+
+NÃO criar botões sem funcionalidade.
+
+NÃO considerar uma funcionalidade concluída apenas porque existe uma interface visual.
+
+NÃO alterar indiscriminadamente tecnologias ou bibliotecas.
+
+**A prioridade é preservar, auditar, consolidar, corrigir e evoluir os dois projetos existentes.**
+
+---
+
+# 2. PROJETOS DE ORIGEM
+
+Serão fornecidos os seguintes projetos:
+
+### PROJETO A — CAD FIRE 24
+
+Ficheiro: `cad-fire24.zip`
+
+Tecnologias identificadas:
+
+- React 19.
+- TypeScript.
+- Vite.
+- Zustand.
+- Konva.
+- Three.js.
+- PDF.js.
+- RBush.
+- jsPDF.
+- Google GenAI.
+- Express.
+
+Módulos identificados que devem ser auditados:
+
+- geometry.ts
+- spatialIndex.ts
+- cadHydraulicAdapter.ts
+- cadTopologyTools.ts
+- canvasIsoProjection.ts
+- pdfLoader.ts
+- pdfLayoutEngine.ts
+- edgeEngineClient.ts
+- edgeDetection.worker.ts
+- webgpuFilters.ts
+- dxfImporter.ts
+- dxfExporter.ts
+- sprinklerLayout.ts
+- pumpAndReservoir.ts
+- hydraulicsEngine.ts
+- hydraulicEngine.ts
+- hardyCrossSolver.ts
+- hydraulicSolver.ts
+- hydraulicEquations.ts
+- hydraulicUnits.ts
+- units.ts
+- hydraulicBenchmarks.ts
+- remoteAreaAnalyzer.ts
+- pipeSizingOptimizer.ts
+- complianceValidator.ts
+- complianceReportExport.ts
+- normativeDatabase.ts
+- complianceRemediation.ts
+- beamInterferenceEngine.ts
+- interferenceDetectorEngine.ts
+- ifcEngine.ts
+- bimConverter.ts
+- fabricationTakeoff.ts
+- isometricRenderer.ts
+- technicalReportPdf.ts
+- userManualPdf.ts
+- aiEngineeringAssistant.ts
+- releaseQaEngine.ts
+
+Auditar também os componentes de interface e os testes existentes.
+
+### PROJETO B — SYGMA FIRE DESIGN AI 8
+
+Ficheiro: `sygma-fire-design-ai8.zip`
+
+Tecnologias identificadas:
+
+- React 19.
+- TypeScript.
+- Vite.
+- Google GenAI.
+- jsPDF.
+- PDF.js.
+- Express.
+
+Módulos identificados que devem ser auditados:
+
+- hydraulicSolver.ts
+- validationTests.ts
+- normativeAudit.ts
+- cadOperations.ts
+- multiFloor.ts
+- orthogonalRouting.ts
+- roofSlope.ts
+- pressureProfile.ts
+- jointTorque.ts
+- bomEngine.ts
+- catalog.ts
+- pdfReport.ts
+- dxfImport.ts
+- dxfExport.ts
+- pdfImport.ts
+- svgExport.ts
+- csvExport.ts
+- localAutoSave.ts
+- projectTemplates.ts
+- userManualPdf.ts
+
+Auditar também:
+
+- App.tsx
+- CadCanvas.tsx
+- HydraulicResultsView.tsx
+- LeftExplorerPanel.tsx
+- PropertiesPanel.tsx
+- ArchitectureBlueprintView.tsx
+- MaterialsBomView.tsx
+- ValidationSuiteView.tsx
+- SprinklerZoneModal.tsx
+- Isometric3DModal.tsx
+- NormativeLimitsModal.tsx
+
+### REFERÊNCIAS EXTERNAS
+
+Analisar, quando acessíveis, as características públicas e os recursos funcionais das seguintes aplicações:
+
+- https://spinkcadproia2026.lovable.app
+- https://sprinkcadsuper.netlify.app/
+- https://sygmasprinkcad.netlify.app
+
+Utilizar essas referências para comparação de experiência de utilização, funcionalidades, organização dos módulos e posicionamento do produto.
+
+Não presumir acesso aos códigos-fonte dessas aplicações.
+
+Não copiar código proprietário sem autorização.
+
+Não declarar que uma funcionalidade externa foi testada se apenas foi consultada a descrição pública.
+
+---
+
+# 3. FASE OBRIGATÓRIA: AUDITORIA INTEGRAL
+
+Antes de começar a desenvolver, inspecionar os dois projetos.
+
+Analisar:
+
+- Estrutura de pastas.
+- Componentes.
+- Motores de cálculo.
+- Funções exportadas.
+- Interfaces e tipos.
+- Dependências.
+- Estado global.
+- Persistência.
+- Importação e exportação.
+- Testes.
+- Documentação.
+- Integrações.
+- Compatibilidade.
+- Erros e limitações.
+
+Criar um inventário funcional.
+
+Classificar cada funcionalidade:
+
+A — Implementada e testada.
+
+B — Implementada, mas sem validação suficiente.
+
+C — Parcialmente implementada.
+
+D — Existe apenas na interface.
+
+E — Apresenta defeitos.
+
+F — Duplicada nos dois projetos.
+
+G — Não existe e precisa de desenvolvimento.
+
+Para cada módulo, apresentar:
+
+- Projeto de origem.
+- Ficheiro.
+- Funções existentes.
+- Dependências.
+- Entradas.
+- Saídas.
+- Estado de funcionamento.
+- Testes existentes.
+- Problemas encontrados.
+- Qualidade da implementação.
+- Melhor implementação disponível.
+- Estratégia de consolidação.
+
+Criar uma matriz comparativa.
+
+Não assumir que a implementação mais extensa é necessariamente a melhor.
+
+Não assumir que dois motores que produzem resultados semelhantes utilizam os mesmos modelos matemáticos.
+
+## Entregável obrigatório desta fase
+
+Apresentar:
+
+1. Inventário dos dois projetos.
+2. Matriz comparativa.
+3. Lista de funcionalidades duplicadas.
+4. Lista de funcionalidades incompletas.
+5. Lista de erros e riscos.
+6. Arquitetura recomendada.
+7. Plano de integração.
+8. Plano de testes.
+9. Sequência de desenvolvimento.
+
+Só depois desta avaliação iniciar alterações estruturais.
+
+---
+
+# 4. ARQUITETURA CENTRAL
+
+Criar uma arquitetura modular, escalável e coerente.
+
+A interface não deverá conter os cálculos de engenharia.
+
+Os motores deverão funcionar independentemente da interface gráfica.
+
+Criar um modelo central de dados do projeto, denominado:
+
+**SYGMA ENGINEERING PROJECT MODEL.**
+
+Este modelo será a fonte de informação comum a todos os módulos.
+
+Deverá integrar:
+
+- Projeto.
+- Edifício.
+- Pavimentos.
+- Zonas.
+- Compartimentos.
+- Elementos arquitetónicos.
+- Elementos estruturais.
+- Sprinklers.
+- Tubagens.
+- Nós hidráulicos.
+- Equipamentos.
+- Bombas.
+- Reservatórios.
+- Válvulas.
+- Acessórios.
+- Dados normativos.
+- Resultados hidráulicos.
+- Materiais.
+- Custos.
+- Relatórios.
+- Histórico de alterações.
+
+Criar identificadores únicos e relações consistentes entre objetos.
+
+A geometria CAD, a topologia hidráulica, o modelo 3D e os dados de engenharia devem manter correspondência.
+
+Uma alteração de geometria que afete a rede hidráulica deverá atualizar a topologia correspondente e assinalar a necessidade de novo cálculo.
+
+Não permitir resultados hidráulicos antigos apresentados como atuais após alterações relevantes.
+
+Implementar estados de validade e versão dos resultados.
+
+## Organização dos motores
+
+1. CAD ENGINE.
+2. ARCHITECTURAL INTELLIGENCE ENGINE.
+3. SPRINKLER DESIGN ENGINE.
+4. PIPE ROUTING ENGINE.
+5. HYDRAULIC ENGINE.
+6. WATER SUPPLY AND PUMP ENGINE.
+7. NORMATIVE COMPLIANCE ENGINE.
+8. BIM AND 3D ENGINE.
+9. INTERFERENCE DETECTION ENGINE.
+10. MATERIALS AND COST ENGINE.
+11. TECHNICAL DOCUMENTATION ENGINE.
+12. AI ENGINEERING COPILOT.
+13. PROJECT MANAGEMENT ENGINE.
+14. QUALITY ASSURANCE ENGINE.
+
+---
+
+# 5. CAD ENGINE — CAD PROFISSIONAL
+
+Evoluir as capacidades dos projetos existentes.
+
+A interface CAD deve oferecer uma experiência técnica profissional, não apenas um editor gráfico básico.
+
+## Ferramentas de navegação
+
+- Pan.
+- Zoom.
+- Zoom Extents.
+- Zoom Window.
+- Grid.
+- Snap.
+- OSNAP.
+- Ortho.
+- Polar Tracking.
+- Coordenadas absolutas.
+- Coordenadas relativas.
+- Coordenadas polares.
+- Unidades.
+- Escala de desenho.
+
+## Ferramentas geométricas
+
+- Line.
+- Polyline.
+- Rectangle.
+- Circle.
+- Arc.
+- Ellipse.
+- Polygon.
+- Spline, quando suportada adequadamente.
+- Point.
+- Hatch.
+- Text.
+- Multiline Text.
+- Dimension.
+- Leader.
+- Block.
+- Insert Block.
+
+## Edição
+
+- Move.
+- Copy.
+- Rotate.
+- Mirror.
+- Scale.
+- Stretch.
+- Offset.
+- Trim.
+- Extend.
+- Fillet.
+- Chamfer.
+- Explode.
+- Join.
+- Break.
+- Array.
+- Align.
+- Delete.
+- Undo.
+- Redo.
+
+## Gestão de desenho
+
+- Layers.
+- Cores.
+- Tipos de linha.
+- Espessuras.
+- Bloqueio de layers.
+- Visibilidade.
+- Propriedades.
+- Seleção individual.
+- Seleção múltipla.
+- Seleção por janela.
+- Seleção por interseção.
+- Filtros.
+- Blocos reutilizáveis.
+- Biblioteca de símbolos.
+
+## Elementos de engenharia de incêndio
+
+- Sprinklers.
+- Tubagens.
+- Cotovelos.
+- Tês.
+- Reduções.
+- Válvulas.
+- Bombas.
+- Reservatórios.
+- Hidrantes.
+- Extintores.
+- Detetores.
+- Equipamentos.
+- Suportes.
+- Risers.
+- Colectores.
+- Vigas.
+- Pilares.
+- Paredes.
+- Portas.
+- Janelas.
+
+Criar bibliotecas de símbolos editáveis.
+
+Garantir que os objetos de engenharia têm propriedades estruturadas, não sendo apenas desenhos sem significado.
+
+## Importação e exportação
+
+Implementar e validar:
+
+- DXF.
+- PDF vetorial.
+- PDF digitalizado.
+- SVG.
+- PNG.
+- JPEG.
+- CSV.
+- XLSX.
+- PDF técnico.
+
+DWG deverá ser tratado através de integração de conversão compatível, quando tecnicamente e legalmente disponível.
+
+Não declarar compatibilidade DWG nativa sem implementação comprovada.
+
+---
+
+# 6. ARCHITECTURAL INTELLIGENCE ENGINE
+
+Desenvolver um motor de interpretação de plantas arquitetónicas.
+
+Utilizar e evoluir os módulos de importação PDF e deteção de contornos existentes.
+
+Permitir:
+
+- Importação de plantas PDF.
+- Importação de imagens.
+- Importação DXF.
+- Importação de múltiplas páginas.
+- Organização por pavimentos.
+- Calibragem de escala.
+- Correção de rotação.
+- Ajuste de posição.
+- Controlo de transparência.
+- Deteção de linhas.
+- Deteção de contornos.
+- Reconhecimento de compartimentos.
+- Reconhecimento de paredes.
+- Reconhecimento de portas.
+- Reconhecimento de janelas.
+- Reconhecimento de pilares.
+- Reconhecimento de vigas.
+- Reconhecimento de corredores.
+- Reconhecimento de escadas.
+- Reconhecimento de obstáculos.
+
+A IA poderá auxiliar o reconhecimento, mas as medições geométricas deverão ser calculadas por algoritmos determinísticos.
+
+Cada objeto reconhecido deverá ter:
+
+- Tipo.
+- Geometria.
+- Dimensões.
+- Origem.
+- Confiança de reconhecimento.
+- Estado de validação.
+- Possibilidade de correção manual.
+
+Não inventar dimensões.
+
+Não converter uma estimativa de reconhecimento em dimensão confirmada.
+
+Criar ferramenta de calibração por distância conhecida.
+
+Criar ferramenta de validação visual dos elementos reconhecidos.
+
+---
+
+# 7. SPRINKLER DESIGN ENGINE
+
+Consolidar e evoluir o módulo `sprinklerLayout.ts` e as ferramentas existentes no segundo projeto.
+
+Criar um sistema completo de posicionamento e dimensionamento de sprinklers.
+
+## Modos de operação
+
+### Modo automático
+
+Gerar uma proposta inicial de distribuição.
+
+### Modo assistido
+
+Sugerir posições, espaçamentos e alternativas, aguardando validação do utilizador.
+
+### Modo manual
+
+Permitir posicionamento, movimentação e edição individual.
+
+## Parâmetros de cada sprinkler
+
+- Modelo.
+- Fabricante.
+- Tipo.
+- Fator K.
+- Temperatura nominal.
+- Orientação.
+- Tipo de instalação.
+- Diâmetro de ligação.
+- Pressão de operação.
+- Caudal.
+- Elevação.
+- Área de cobertura.
+- Características do catálogo.
+
+## Distribuição
+
+Considerar:
+
+- Geometria do compartimento.
+- Área protegida.
+- Classificação de risco.
+- Espaçamento.
+- Distância às paredes.
+- Obstáculos.
+- Vigas.
+- Tetos.
+- Alturas.
+- Inclinação.
+- Tipo de sprinkler.
+- Perfil normativo aplicável.
+
+Criar análise de cobertura.
+
+Identificar:
+
+- Zonas protegidas.
+- Zonas sem proteção.
+- Sobreposições.
+- Excesso de espaçamento.
+- Obstáculos.
+- Pontos críticos.
+- Sprinklers fora da zona de cobertura prevista.
+
+Permitir edição individual e coletiva.
+
+A distribuição automática deverá ser reproduzível e baseada em regras explícitas.
+
+A IA pode sugerir alternativas, mas não substituir as verificações determinísticas.
+
+---
+
+# 8. PIPE ROUTING ENGINE
+
+Desenvolver um motor avançado de traçado de redes.
+
+Aproveitar os módulos:
+
+- orthogonalRouting.ts
+- cadTopologyTools.ts
+- cadOperations.ts
+- cadHydraulicAdapter.ts
+- geometry.ts
+
+Suportar:
+
+- Redes Tree.
+- Redes Loop.
+- Redes Grid.
+- Ramais.
+- Distribuidores.
+- Alimentação central.
+- Alimentação lateral.
+- Dupla alimentação.
+- Risers.
+- Colectores.
+- Ligações verticais.
+- Redes multipavimentos.
+
+## Traçado
+
+- Manual.
+- Automático.
+- Assistido.
+- Ortogonal.
+- Com elevação.
+- Em 3D.
+- Otimizado por distância.
+- Otimizado por custo.
+- Otimizado por perdas de carga.
+
+Implementar:
+
+- Ligação automática.
+- Correção de interseções.
+- Detecção de desconexões.
+- Identificação de nós.
+- Identificação de segmentos.
+- Verificação de continuidade.
+- Identificação de componentes.
+- Diâmetros por segmento.
+- Comprimentos reais.
+- Comprimentos equivalentes.
+- Acessórios.
+- Perdas localizadas.
+
+As tubagens convencionais devem respeitar traçados ortogonais em X/Y/Z quando aplicável, admitindo ligações inclinadas apenas quando a geometria e a configuração de engenharia justificarem.
+
+## Regra de consistência
+
+Qualquer alteração de uma tubagem deverá atualizar:
+
+1. Geometria CAD.
+2. Topologia da rede.
+3. Comprimento.
+4. Diâmetro.
+5. Cota.
+6. Ligações.
+7. Quantificação de materiais.
+8. Estado de validade do cálculo hidráulico.
+
+---
+
+# 9. HYDRAULIC ENGINE — MOTOR HIDRÁULICO CENTRAL
+
+Este é um dos módulos de maior prioridade e deverá receber validação matemática rigorosa.
+
+Auditar os motores hidráulicos dos dois projetos.
+
+Comparar implementações de:
+
+- Hazen-Williams.
+- Darcy-Weisbach.
+- Colebrook-White.
+- Hardy-Cross.
+- Solver nodal.
+- Métodos iterativos.
+- Newton-Raphson, quando apropriado.
+- Perdas localizadas.
+- Balanço de massa.
+- Balanço de energia.
+
+Não criar um solver novo antes de avaliar e validar os existentes.
+
+## Modelos matemáticos
+
+Verificar:
+
+- Equações.
+- Unidades.
+- Diâmetros internos.
+- Rugosidade.
+- Coeficientes.
+- Comprimentos.
+- Cotas.
+- Perdas de carga.
+- Fatores K.
+- Pressões.
+- Caudais.
+- Condições de contorno.
+- Condições de alimentação.
+- Condições de convergência.
+- Tolerâncias.
+- Critérios de paragem.
+
+## Tipos de redes
+
+- Ramificadas.
+- Malhadas.
+- Em anel.
+- Em grelha.
+- Com múltiplas fontes.
+- Com bombas.
+- Com reservatórios.
+- Com diferenças de elevação.
+- Multipavimentos.
+
+## Resultados
+
+Apresentar por nó:
+
+- Identificação.
+- Cota.
+- Pressão.
+- Caudal.
+- Condição de funcionamento.
+
+Apresentar por tubagem:
+
+- Nó inicial.
+- Nó final.
+- Comprimento.
+- Diâmetro.
+- Material.
+- Caudal.
+- Velocidade.
+- Perda de carga.
+- Pressão de entrada.
+- Pressão de saída.
+- Estado de cálculo.
+
+## Validação
+
+Criar testes de referência independentes.
+
+Verificar:
+
+- Conservação de massa.
+- Conservação de energia.
+- Fecho dos anéis.
+- Balanço de caudais.
+- Convergência.
+- Sensibilidade às condições iniciais.
+- Estabilidade numérica.
+
+Comparar resultados entre solvers.
+
+Criar diagnóstico das divergências.
+
+Selecionar um solver principal e preservar outro mecanismo independente de comparação.
+
+Não ocultar erros de convergência.
+
+Não apresentar valores quando o cálculo não convergiu sem indicar claramente essa condição.
+
+A inteligência artificial não poderá substituir os cálculos determinísticos.
+
+---
+
+# 10. ANÁLISE HIDRÁULICA AVANÇADA
+
+Preservar e melhorar as funcionalidades existentes de:
+
+- Comparação de solvers.
+- Sensibilidade.
+- Monte Carlo.
+- Variação de rugosidade.
+- Variação do coeficiente Hazen-Williams.
+- Análise de materiais.
+- Otimização de diâmetros.
+- Análise de áreas remotas.
+- Perfil de pressão.
+- Análise de inclinação.
+- Perdas localizadas.
+- Análise de desempenho.
+
+Criar um laboratório de cenários hidráulicos.
+
+Permitir comparar:
+
+- Diferentes materiais.
+- Diferentes diâmetros.
+- Diferentes configurações de rede.
+- Diferentes bombas.
+- Diferentes fontes de abastecimento.
+- Diferentes condições de pressão.
+- Diferentes cotas.
+
+Apresentar impacto em:
+
+- Pressão.
+- Caudal.
+- Velocidade.
+- Perda de carga.
+- Potência.
+- Custo.
+- Desempenho.
+
+## Monte Carlo
+
+Apresentar:
+
+- Distribuição das variáveis.
+- Hipóteses.
+- Número de amostras.
+- Intervalos.
+- Distribuição dos resultados.
+- Sensibilidade.
+- Limitações.
+- Condições de validade.
+
+Não apresentar resultados probabilísticos como garantias de funcionamento.
+
+---
+
+# 11. WATER SUPPLY AND PUMP ENGINE
+
+Consolidar os módulos existentes de bombas e reservatórios.
+
+Implementar:
+
+- Curvas de bombas.
+- Curvas de abastecimento.
+- Ponto de operação.
+- Pressão de sucção.
+- Pressão de descarga.
+- Caudal.
+- Potência.
+- Rendimento.
+- Reservatórios.
+- Volume útil.
+- Autonomia.
+- Condições de alimentação.
+- Cenários de abastecimento.
+
+Criar comparação entre curvas de bomba e curvas de sistema.
+
+Identificar o ponto de funcionamento.
+
+Integrar os resultados com o solver hidráulico.
+
+Criar verificações de instalação de bombas segundo os requisitos aplicáveis da NFPA 20.
+
+Não declarar aprovação ou certificação automática.
+
+---
+
+# 12. NORMATIVE COMPLIANCE ENGINE
+
+Consolidar:
+
+- complianceValidator.ts
+- normativeDatabase.ts
+- complianceRemediation.ts
+- normativeAudit.ts
+- pressureProfile.ts
+- roofSlope.ts
+
+Criar uma base de dados normativa estruturada, versionada e configurável.
+
+Considerar:
+
+- NFPA 13.
+- NFPA 13R.
+- NFPA 13D.
+- NFPA 20.
+- ABNT NBR 10897.
+- EN 12845.
+- Regulamentação nacional portuguesa aplicável.
+- Requisitos estaduais brasileiros aplicáveis.
+
+A seleção normativa deve depender do país, jurisdição, edição, âmbito e tipo de projeto.
+
+Não misturar automaticamente requisitos de normas diferentes.
+
+Não inventar cláusulas.
+
+Não inventar tabelas.
+
+Não inventar limites.
+
+Não reproduzir conteúdo normativo protegido sem licença.
+
+Cada verificação deverá indicar:
+
+- Norma.
+- Edição.
+- Referência.
+- Regra.
+- Parâmetro.
+- Valor encontrado.
+- Valor de referência.
+- Resultado.
+- Evidência.
+- Estado de validação.
+
+Classificar os resultados:
+
+- Conforme.
+- Não conforme.
+- Pendente.
+- Não aplicável.
+- Requer revisão profissional.
+
+Criar auditoria automática e relatório de não conformidades.
+
+Permitir correção assistida, sempre com pré-visualização e aprovação.
+
+O motor normativo deverá diferenciar claramente:
+
+1. Verificação matemática.
+2. Verificação geométrica.
+3. Verificação normativa.
+4. Avaliação profissional.
+
+Não apresentar uma análise automática como certificação de conformidade legal.
+
+---
+
+# 13. BIM, 3D E COORDENAÇÃO
+
+Consolidar:
+
+- ifcEngine.ts
+- bimConverter.ts
+- isometricRenderer.ts
+- beamInterferenceEngine.ts
+- interferenceDetectorEngine.ts
+
+Implementar:
+
+- IFC 2x3.
+- IFC 4.
+- Modelo 3D.
+- Vistas isométricas.
+- Cortes.
+- Alçados.
+- Pavimentos.
+- Elementos estruturais.
+- Redes de tubagens.
+- Equipamentos.
+- Sprinklers.
+- Bombas.
+- Reservatórios.
+
+Preservar propriedades e classificações IFC sempre que suportadas pelo mapeamento.
+
+Não exportar apenas geometria visual quando existirem dados BIM estruturados disponíveis.
+
+## Deteção de interferências
+
+Detetar conflitos entre:
+
+- Tubagens.
+- Vigas.
+- Pilares.
+- Paredes.
+- Tetos.
+- Equipamentos.
+- Outras instalações.
+
+Classificar:
+
+- Interferência física.
+- Proximidade.
+- Conflito potencial.
+- Conflito de manutenção.
+- Conflito de acesso.
+
+Permitir:
+
+- Identificação.
+- Visualização.
+- Classificação.
+- Relatório.
+- Sugestão de solução.
+- Pré-visualização de alteração.
+- Aprovação.
+
+A alteração de traçado deve atualizar o modelo CAD e hidráulico.
+
+---
+
+# 14. MATERIALS, BOQ AND COST ENGINE
+
+Consolidar:
+
+- fabricationTakeoff.ts
+- bomEngine.ts
+- catalog.ts
+- csvExport.ts
+- dxfExport.ts
+
+Criar uma base de materiais configurável.
+
+Incluir:
+
+- Tubagens.
+- Sprinklers.
+- Válvulas.
+- Acessórios.
+- Cotovelos.
+- Tês.
+- Reduções.
+- Bombas.
+- Reservatórios.
+- Suportes.
+- Componentes de montagem.
+
+Permitir:
+
+- Catálogo de fabricantes.
+- Modelos.
+- Referências.
+- Materiais.
+- Diâmetros.
+- Preços.
+- Moedas.
+- Fornecedores.
+- Desperdícios.
+- Custos de instalação.
+- Custos de mão de obra.
+
+Gerar:
+
+- BOQ.
+- Lista de materiais.
+- Lista de corte.
+- Quantidades.
+- Orçamento.
+- Comparação de alternativas.
+- CSV.
+- XLSX.
+- PDF.
+
+Os preços deverão ter origem, data e moeda.
+
+Não apresentar preços configuráveis ou antigos como preços atuais de mercado.
+
+A quantificação deverá estar associada ao modelo real do projeto.
+
+---
+
+# 15. SYGMA AI ENGINEERING COPILOT
+
+Consolidar e evoluir o módulo `aiEngineeringAssistant.ts` e as funcionalidades de IA do segundo projeto.
+
+Criar um assistente contextual capaz de trabalhar com o projeto ativo.
+
+Funções:
+
+- Interpretar comandos em linguagem natural.
+- Explicar cálculos.
+- Identificar problemas.
+- Analisar resultados hidráulicos.
+- Identificar pontos críticos.
+- Comparar alternativas.
+- Sugerir melhorias.
+- Identificar não conformidades.
+- Sugerir correções.
+- Auxiliar no desenho.
+- Gerar elementos CAD.
+- Auxiliar no posicionamento de sprinklers.
+- Propor traçados.
+- Gerar relatórios.
+- Responder a perguntas técnicas.
+- Explicar decisões de engenharia.
+
+## Exemplos de comandos
+
+"Identifique os compartimentos ainda sem proteção."
+
+"Analise a rede hidráulica e identifique os pontos críticos."
+
+"Mostre os sprinklers com espaçamento fora dos parâmetros definidos."
+
+"Proponha uma alternativa para reduzir as perdas de carga."
+
+"Identifique interferências entre as tubagens e as vigas."
+
+"Prepare uma lista de materiais desta instalação."
+
+"Compare duas configurações de alimentação."
+
+"Explique por que razão este nó apresenta pressão insuficiente."
+
+## Regras de segurança
+
+A IA não poderá:
+
+- Alterar cálculos silenciosamente.
+- Modificar normas sem aprovação.
+- Criar dimensões como se fossem medidas reais.
+- Inventar resultados.
+- Apagar dados sem autorização.
+- Substituir o solver hidráulico.
+- Declarar conformidade sem evidências.
+
+Toda alteração deverá ser apresentada para aprovação.
+
+Criar histórico de recomendações, alterações, aprovações e reversões.
+
+A IA deverá distinguir:
+
+- Dados reais do projeto.
+- Resultados calculados.
+- Estimativas.
+- Hipóteses.
+- Recomendações.
+- Dados externos.
+
+---
+
+# 16. HYDRAULIC DIGITAL TWIN
+
+Criar uma funcionalidade avançada denominada:
+
+**SYGMA HYDRAULIC DIGITAL TWIN.**
+
+O objetivo é manter uma representação digital consistente da instalação.
+
+Integrar:
+
+- CAD.
+- Rede hidráulica.
+- Bombas.
+- Reservatórios.
+- Pressões.
+- Caudais.
+- Materiais.
+- Pavimentos.
+- Cenários.
+
+Permitir simular condições alternativas de funcionamento.
+
+Apresentar:
+
+- Estado hidráulico.
+- Pontos críticos.
+- Sensibilidade.
+- Alterações de configuração.
+- Impacto das alterações.
+- Comparação de cenários.
+
+Não apresentar uma simulação de projeto como monitorização real de uma instalação física.
+
+A ligação a sensores reais deverá ser uma funcionalidade independente, opcional e claramente identificada.
+
+---
+
+# 17. MULTIPAVIMENTOS
+
+Desenvolver um gestor completo de edifícios.
+
+Permitir:
+
+- Criar pavimentos.
+- Duplicar pavimentos.
+- Definir elevações.
+- Definir alturas.
+- Importar plantas por piso.
+- Criar redes independentes.
+- Criar ligações verticais.
+- Criar risers.
+- Visualizar individualmente.
+- Visualizar globalmente.
+- Calcular redes integradas.
+- Quantificar por pavimento.
+- Gerar relatórios por pavimento.
+
+Garantir que alterações num pavimento não corrompem os restantes.
+
+---
+
+# 18. DOCUMENTAÇÃO TÉCNICA AUTOMÁTICA
+
+Criar um motor de documentação profissional.
+
+Gerar:
+
+- Memória descritiva.
+- Memória de cálculo.
+- Relatório hidráulico.
+- Relatório de conformidade.
+- Relatório de não conformidades.
+- Relatório de interferências.
+- Relatório de materiais.
+- Lista de equipamentos.
+- Lista de tubagens.
+- Lista de sprinklers.
+- Desenhos técnicos.
+- Plantas por pavimento.
+- Esquemas hidráulicos.
+- Isométricos.
+- Relatório de bombas.
+- Relatório de abastecimento.
+
+Permitir configuração de:
+
+- Logótipo.
+- Empresa.
+- Responsável técnico.
+- Projeto.
+- Cliente.
+- Data.
+- Revisão.
+- Numeração.
+- Escala.
+- Formato de papel.
+
+Produzir PDF profissional, com tabelas, desenhos, legendas e referências.
+
+Os relatórios devem utilizar dados reais do projeto.
+
+Não inserir resultados inventados.
+
+---
+
+# 19. PROJECT MANAGEMENT ENGINE
+
+Criar um gestor de projetos.
+
+Permitir:
+
+- Criar projeto.
+- Abrir projeto.
+- Duplicar projeto.
+- Arquivar.
+- Exportar.
+- Importar.
+- Criar versões.
+- Comparar versões.
+- Registar alterações.
+- Gerir pavimentos.
+- Gerir revisões.
+- Gerir responsáveis.
+- Gerir pendências.
+
+Criar histórico de alterações.
+
+Cada alteração relevante deverá indicar:
+
+- Data.
+- Autor ou utilizador.
+- Objeto alterado.
+- Valor anterior.
+- Valor novo.
+- Motivo, quando fornecido.
+- Resultado da validação.
+
+Criar mecanismo de reversão.
+
+---
+
+# 20. INTERFACE E EXPERIÊNCIA DE UTILIZAÇÃO
+
+Criar uma interface profissional, coerente e moderna.
+
+Identidade visual SYGMA AIS.
+
+Organização recomendada:
+
+- Barra superior.
+- Menu principal.
+- Barra de ferramentas CAD.
+- Explorador de projetos.
+- Área central de desenho.
+- Painel de propriedades.
+- Gestor de layers.
+- Painel hidráulico.
+- Painel normativo.
+- Painel de materiais.
+- Painel 3D.
+- Assistente de IA.
+- Gestor de pavimentos.
+- Barra de estado.
+
+Criar separadores funcionais:
+
+1. Projeto.
+2. CAD.
+3. Arquitetura.
+4. Sprinklers.
+5. Tubagens.
+6. Hidráulica.
+7. Bombas.
+8. Normas.
+9. BIM 3D.
+10. Interferências.
+11. Materiais.
+12. Relatórios.
+13. IA.
+14. Gestão.
+
+Não colocar todos os recursos simultaneamente na interface.
+
+Organizar funcionalidades por contexto de trabalho.
+
+Implementar atalhos de teclado.
+
+Implementar mensagens de erro claras.
+
+Implementar indicadores de processamento.
+
+Permitir cancelar operações demoradas quando tecnicamente possível.
+
+Não bloquear a interface durante cálculos ou importações.
+
+---
+
+# 21. OPERAÇÃO OFFLINE E PERSISTÊNCIA
+
+O núcleo de engenharia deverá funcionar sem internet.
+
+Implementar:
+
+- Salvamento automático.
+- Recuperação de sessão.
+- Backups.
+- Histórico.
+- Versionamento.
+- Importação de projetos anteriores.
+- Exportação de projetos.
+- Migrações.
+- Persistência local.
+
+Avaliar SQLite ou solução local equivalente, tendo em conta a arquitetura efetiva do produto.
+
+A IA online deverá ser opcional.
+
+Não expor chaves de API no navegador.
+
+Implementar gestão segura das credenciais.
+
+Criar mecanismo de tratamento de falhas de ligação.
+
+---
+
+# 22. QUALIDADE E TESTES
+
+Utilizar os testes existentes.
+
+Expandir a validação para todos os módulos críticos.
+
+Criar testes:
+
+- Unitários.
+- Integração.
+- Geométricos.
+- CAD.
+- Hidráulicos.
+- Conversão de unidades.
+- Topologia.
+- Importação.
+- Exportação.
+- Persistência.
+- BIM.
+- Interferências.
+- Multipavimentos.
+- Relatórios.
+- Desempenho.
+- Recuperação.
+
+Criar projetos hidráulicos de referência:
+
+- Rede ramificada.
+- Rede em anel.
+- Rede em grelha.
+- Rede com diferentes cotas.
+- Rede com diferentes materiais.
+- Rede com bomba.
+- Rede com reservatório.
+- Rede multipavimentos.
+
+Criar comparação de resultados com soluções de referência independentes.
+
+Documentar tolerâncias.
+
+Documentar divergências.
+
+Documentar hipóteses.
+
+Não considerar um teste aprovado apenas porque não ocorreu uma exceção.
+
+## Registo de qualidade
+
+Cada módulo deverá possuir:
+
+- Estado de desenvolvimento.
+- Testes executados.
+- Testes aprovados.
+- Testes falhados.
+- Limitações conhecidas.
+- Riscos.
+- Evidências.
+
+---
+
+# 23. DESEMPENHO E ESCALABILIDADE
+
+O sistema deverá suportar projetos complexos.
+
+Otimizar:
+
+- Rendering CAD.
+- Índice espacial.
+- Geometria.
+- Processamento PDF.
+- Importação DXF.
+- Redes hidráulicas grandes.
+- Cálculos repetitivos.
+- Renderização 3D.
+- Exportação.
+
+Aproveitar:
+
+- Web Workers.
+- Processamento assíncrono.
+- RBush.
+- WebGPU quando disponível.
+- Fallback por CPU.
+
+Não tornar o funcionamento dependente de uma GPU específica.
+
+Implementar processamento progressivo para plantas extensas.
+
+Evitar renderizações desnecessárias.
+
+Não sacrificar precisão geométrica ou hidráulica para melhorar artificialmente a velocidade.
+
+---
+
+# 24. SEGURANÇA, CONFIABILIDADE E RASTREABILIDADE
+
+Implementar:
+
+- Validação de entradas.
+- Tratamento de erros.
+- Proteção contra perda de dados.
+- Gestão segura de credenciais.
+- Controlo de versões.
+- Registo de alterações.
+- Recuperação de projetos.
+- Verificação de integridade.
+- Validação dos ficheiros importados.
+
+Criar um sistema de rastreabilidade para os resultados de engenharia.
+
+Cada cálculo deverá permitir identificar:
+
+- Dados de entrada.
+- Versão do motor.
+- Método de cálculo.
+- Unidades.
+- Hipóteses.
+- Condições de contorno.
+- Resultados.
+- Estado de convergência.
+- Data de execução.
+
+---
+
+# 25. PLANO DE IMPLEMENTAÇÃO POR FASES
+
+Executar o desenvolvimento de forma incremental.
+
+### FASE 1 — AUDITORIA
+
+Analisar integralmente os dois projetos.
+
+Entregar inventário e matriz comparativa.
+
+### FASE 2 — ARQUITETURA
+
+Criar modelo central de dados.
+
+Definir interfaces entre motores.
+
+### FASE 3 — CONSOLIDAÇÃO HIDRÁULICA
+
+Comparar, integrar e validar os motores.
+
+Esta fase deverá ter prioridade técnica elevada.
+
+### FASE 4 — CAD
+
+Consolidar as melhores funcionalidades dos dois sistemas.
+
+### FASE 5 — ARQUITETURA E IMPORTAÇÃO
+
+Evoluir reconhecimento de plantas, calibragem e classificação.
+
+### FASE 6 — SPRINKLERS
+
+Consolidar posicionamento manual, assistido e automático.
+
+### FASE 7 — PIPE ROUTING
+
+Consolidar traçado, topologia e ligações hidráulicas.
+
+### FASE 8 — BOMBAS E NORMAS
+
+Integrar abastecimento, bombas e auditoria normativa.
+
+### FASE 9 — BIM E INTERFERÊNCIAS
+
+Integrar CAD, modelo 3D e coordenação.
+
+### FASE 10 — MATERIAIS E DOCUMENTAÇÃO
+
+Consolidar quantificação, orçamento e relatórios.
+
+### FASE 11 — INTELIGÊNCIA ARTIFICIAL
+
+Implementar o copiloto contextual com aprovação das alterações.
+
+### FASE 12 — TESTES E OTIMIZAÇÃO
+
+Executar testes de regressão, integração e desempenho.
+
+### FASE 13 — PRODUTO COMERCIAL
+
+Preparar distribuição, documentação, instalação e apresentação comercial.
+
+---
+
+# 26. REGRAS DE EXECUÇÃO NO GOOGLE AI STUDIO
+
+O desenvolvimento deverá ser realizado com disciplina de engenharia de software.
+
+Não tentar reescrever todos os ficheiros de uma só vez.
+
+Trabalhar por módulos.
+
+Antes de modificar um ficheiro:
+
+1. Ler o conteúdo existente.
+2. Identificar dependências.
+3. Identificar funções exportadas.
+4. Identificar componentes que o utilizam.
+5. Verificar os tipos.
+6. Verificar os testes.
+7. Definir o objetivo da alteração.
+
+Depois:
+
+1. Implementar a alteração.
+2. Preservar compatibilidade.
+3. Atualizar os testes.
+4. Executar validações.
+5. Corrigir erros.
+6. Documentar o resultado.
+
+Não substituir um ficheiro extenso por uma versão reduzida sem demonstrar que todas as funcionalidades foram preservadas.
+
+Não criar ficheiros duplicados sem necessidade.
+
+Não criar funções com nomes de funcionalidades que não estejam implementadas.
+
+Não criar resultados de demonstração apresentados como resultados de engenharia.
+
+Se uma tarefa for demasiado extensa para uma única execução, dividi-la em etapas controladas e indicar claramente o que foi concluído e o que permanece pendente.
+
+Se o ambiente não conseguir aceder a determinado ficheiro ou executar determinado teste, informar expressamente.
+
+Não afirmar que compilou, executou ou testou código sem ter efetivamente realizado a operação.
+
+---
+
+# 27. CRITÉRIOS DE ACEITAÇÃO DO PRODUTO
+
+O produto só poderá ser considerado operacional quando cumprir os seguintes critérios:
+
+**CAD**
+- Desenho e edição funcionais.
+- Geometria consistente.
+- Importação e exportação verificadas.
+- Persistência funcional.
+
+**Arquitetura**
+- Importação e calibragem.
+- Reconhecimento com confiança.
+- Correção manual.
+
+**Sprinklers**
+- Distribuição manual.
+- Distribuição assistida.
+- Distribuição automática.
+- Verificação geométrica.
+
+**Redes**
+- Topologia consistente.
+- Ligações corretas.
+- Atualização após alterações.
+
+**Hidráulica**
+- Cálculos determinísticos.
+- Unidades consistentes.
+- Convergência documentada.
+- Balanços verificados.
+- Benchmarks aprovados.
+
+**Normas**
+- Base de regras rastreável.
+- Referências identificadas.
+- Resultados fundamentados.
+- Sem cláusulas inventadas.
+
+**BIM**
+- Geometria e propriedades preservadas quando suportadas.
+- Interferências verificáveis.
+
+**Materiais**
+- Quantificação associada ao modelo.
+- Catálogos configuráveis.
+- Exportação validada.
+
+**IA**
+- Contextual.
+- Controlada.
+- Rastreável.
+- Sem alterações silenciosas.
+
+**Produto**
+- Estabilidade.
+- Persistência.
+- Desempenho.
+- Documentação.
+- Recuperação de erros.
+
+---
+
+# 28. ENTREGÁVEIS FINAIS
+
+Entregar uma aplicação única:
+
+**SYGMA SPRINKCAD AI — ADVANCED ENGINEERING PRO 2027**
+
+Com:
+
+- CAD profissional.
+- Importação inteligente de plantas.
+- Reconhecimento arquitetónico.
+- Projeto automático de sprinklers.
+- Traçado automático de tubagens.
+- Redes Tree, Loop e Grid.
+- Motor hidráulico validado.
+- Hardy-Cross.
+- Solver nodal.
+- Análise de áreas remotas.
+- Análise de pressão.
+- Monte Carlo.
+- Otimização hidráulica.
+- Bombas.
+- Reservatórios.
+- Auditoria normativa.
+- BIM.
+- IFC.
+- 3D.
+- Deteção de interferências.
+- Quantificação.
+- BOQ.
+- Orçamentação.
+- Relatórios.
+- Memórias de cálculo.
+- Documentação.
+- IA contextual.
+- Gestão de projetos.
+- Multipavimentos.
+- Operação offline.
+
+Entregar também:
+
+1. Código consolidado.
+2. Estrutura final de pastas.
+3. Matriz de funcionalidades.
+4. Relatório de auditoria.
+5. Relatório de testes.
+6. Lista de limitações conhecidas.
+7. Manual técnico.
+8. Manual do utilizador.
+9. Instruções de instalação.
+10. Plano de evolução futura.
+
+---
+
+# 29. INSTRUÇÃO FINAL — COMEÇAR AGORA
+
+Comece pela auditoria dos dois ZIPs.
+
+A primeira resposta deverá conter:
+
+1. Confirmação dos ficheiros efetivamente acessíveis.
+2. Inventário técnico dos projetos.
+3. Matriz comparativa dos módulos.
+4. Identificação das melhores implementações.
+5. Identificação das funcionalidades duplicadas.
+6. Identificação das lacunas.
+7. Principais riscos técnicos.
+8. Arquitetura proposta.
+9. Plano de consolidação por prioridades.
+
+**Não comece por criar uma nova interface.**
+
+**Não reescreva os motores hidráulicos antes de os comparar.**
+
+**Não elimine módulos existentes.**
+
+**Não declare funcionalidades concluídas sem evidência.**
+
+A prioridade é consolidar o que já existe, corrigir inconsistências, elevar a qualidade técnica e acrescentar novas capacidades sem comprometer a estabilidade.
+
+O resultado deverá ser uma plataforma profissional de engenharia, tecnicamente fundamentada, modular, rastreável, escalável e preparada para evolução comercial.
+
+**SYGMA AIS — ARTIFICIAL INTELLIGENCE SYSTEMS**
+
+**COMECE PELA AUDITORIA, APRESENTE OS RESULTADOS E PROSSIGA POR FASES, PRESERVANDO O CÓDIGO E VALIDANDO CADA EVOLUÇÃO.**
