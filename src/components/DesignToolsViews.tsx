@@ -24,6 +24,7 @@ import { findDisconnectedComponents } from '../engines/hydraulicEngine';
 import { HAZARD_DESIGN_CRITERIA, PIPE_MATERIALS } from '../engines/catalog';
 import {
   exportFloorToDxf,
+  generateExecutiveMemorialPdf,
   generateIllustratedManualPdf,
   generateTechnicalPdfReport,
   importDxfText,
@@ -133,12 +134,13 @@ export const ProjectOverviewView: React.FC = () => {
             {([
               ['CAD', 'Abrir Editor CAD 2D'],
               ['SPRINKLERS', 'Distribuição de Sprinklers'],
-              ['TUBAGENS', 'Traçado de Tubagens'],
+              ['HIDRANTES', 'Hidrantes + Cálculo Combinado'],
+              ['TUBAGENS', 'Traçado & Auto Size NFPA 13'],
               ['HIDRAULICA', 'Cálculo Hidráulico Duplo'],
-              ['BOMBAS', 'Curva da Bomba / NFPA 20'],
+              ['BOMBAS', 'VGA + Casa de Bombas (2M+J)'],
               ['BIM3D', 'Visualizador BIM 3D / IFC'],
-              ['INTERFERENCIAS', 'Deteção de Interferências'],
-              ['RELATORIOS', 'Gerar Dossiê PDF'],
+              ['MATERIAIS', 'BOQ & Câmbio BRL (R$)'],
+              ['RELATORIOS', 'PDF Executivo & DXF CAD'],
             ] as const).map(([tab, label]) => (
               <button
                 key={tab}
@@ -970,7 +972,8 @@ export const ReportsView: React.FC = () => {
   const { project, activeFloorId, setToast } = useProjectStore();
   const activeFloor = project.floors.find((f) => f.id === activeFloorId) ?? project.floors[0];
 
-  const docs: Array<{ id: 'COMPLETO' | 'HIDRAULICA' | 'NORMATIVO' | 'BOQ' | 'INTERFERENCIAS' | 'MANUAL'; title: string; desc: string }> = [
+  const docs: Array<{ id: 'EXECUTIVO' | 'COMPLETO' | 'HIDRAULICA' | 'NORMATIVO' | 'BOQ' | 'INTERFERENCIAS' | 'MANUAL'; title: string; desc: string }> = [
+    { id: 'EXECUTIVO', title: 'PDF Executivo (Memorial + Hidrantes + SPK + CMI)', desc: 'Padrão memoriais brasileiros (NBR 10897 / NBR 13714 / COSCIP-RJ / NFPA 13/20): capa executiva, relação de pranchas, memorial descritivo, planilhas SPK e hidrantes, VGA, casa de bombas (2 motores + gerador + Jockey), cálculo final combinado, minuta de laudo, detalhes vetoriais e BOQ em EUR/R$.' },
     { id: 'COMPLETO', title: 'Dossiê Técnico Completo (PDF)', desc: 'Capa formal, índice, pavimentos, cálculo hidráulico completo, curva vetorial da bomba, matriz normativa, ortogonalidade 90°, colisões, BOQ e assinaturas.' },
     { id: 'HIDRAULICA', title: 'Memória de Cálculo Hidráulico (PDF)', desc: 'Resumo executivo, tabela completa de trechos, nós ativos, balanço de massa e curva da bomba NFPA 20.' },
     { id: 'NORMATIVO', title: 'Matriz de Conformidade Normativa (PDF)', desc: 'Verificações matemáticas, geométricas, normativas indicativas e revisão profissional com códigos coloridos.' },
@@ -999,16 +1002,19 @@ export const ReportsView: React.FC = () => {
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {docs.map((d) => (
-          <div key={d.id} className="p-4 rounded-lg bg-[#0F1623] border border-[#1E293B] flex flex-col justify-between gap-4">
+          <div key={d.id} className={`p-4 rounded-lg bg-[#0F1623] border flex flex-col justify-between gap-4 ${d.id === 'EXECUTIVO' ? 'border-[#EF4444]/60 md:col-span-2 lg:col-span-3' : 'border-[#1E293B]'}`}>
             <div className="space-y-1.5">
               <div className="flex items-center gap-2 text-white text-sm font-semibold">
-                <FileText className="w-4 h-4 text-[#38BDF8]" /> {d.title}
+                <FileText className={`w-4 h-4 ${d.id === 'EXECUTIVO' ? 'text-[#F87171]' : 'text-[#38BDF8]'}`} /> {d.title}
               </div>
               <p className="text-xs text-[#94A3B8] leading-relaxed">{d.desc}</p>
             </div>
             <button
               onClick={() => {
-                if (d.id === 'MANUAL') {
+                if (d.id === 'EXECUTIVO') {
+                  generateExecutiveMemorialPdf(project);
+                  setToast({ text: 'PDF Executivo gerado com Memorial, Hidrantes, VGA, CMI e BOQ.', tone: 'success' });
+                } else if (d.id === 'MANUAL') {
                   void generateIllustratedManualPdf(project, {
                     cadImport: '/src/assets/images/manual_cad_import_scale_1798712015606.jpg',
                     hydraulics: '/src/assets/images/manual_hydraulics_curves_1798712014929.jpg',
@@ -1019,9 +1025,9 @@ export const ReportsView: React.FC = () => {
                   generateTechnicalPdfReport(project, d.id);
                 }
               }}
-              className="flex items-center justify-center gap-1.5 px-3 py-2 rounded bg-[#2563EB] text-xs font-medium text-white hover:bg-[#1D4ED8] cursor-pointer"
+              className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded text-xs font-medium text-white cursor-pointer ${d.id === 'EXECUTIVO' ? 'bg-[#DC2626] hover:bg-[#B91C1C]' : 'bg-[#2563EB] hover:bg-[#1D4ED8]'}`}
             >
-              <Download className="w-3.5 h-3.5" /> {d.id === 'MANUAL' ? 'Gerar Manual PDF Ilustrado' : 'Gerar PDF'}
+              <Download className="w-3.5 h-3.5" /> {d.id === 'EXECUTIVO' ? 'Exportar PDF Executivo Completo' : d.id === 'MANUAL' ? 'Gerar Manual PDF Ilustrado' : 'Gerar PDF'}
             </button>
           </div>
         ))}

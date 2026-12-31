@@ -2,15 +2,29 @@ import React, { useMemo } from 'react';
 import { CheckCircle2, AlertTriangle, XCircle, Wrench, ShieldAlert } from 'lucide-react';
 import { useProjectStore } from '../store/useProjectStore';
 import { analyzePumpAndSupply } from '../engines/pumpAndReservoir';
+import {
+  BRAZILIAN_HYDRANT_CRITERIA,
+  calculateCompletePumpRoom,
+  DEFAULT_CONTROL_STATION,
+  DEFAULT_HYDRANT_CONFIG,
+  DEFAULT_PUMP_ROOM,
+} from '../engines/fireProtectionExtras';
 import { runNormativeAudit } from '../engines/normativeEngine';
 import { barToMeterH2O } from '../engines/units';
-import type { NormativeStandardId } from '../types/projectModel';
+import { InstallationDetailsPanel } from './InstallationDetailsView';
+import type { ControlStationType, NormativeStandardId, PumpDriverOption } from '../types/projectModel';
 
 export const PumpsView: React.FC = () => {
-  const { project, updatePump, updateReservoir } = useProjectStore();
+  const { project, updatePump, updateReservoir, updateControlStation, updatePumpRoom } = useProjectStore();
   const h = project.hydraulicResults;
-  const sysDemand = h?.totalDemandLmin ?? 1200;
-  const sysHeadM = h ? barToMeterH2O(h.sourcePressureRequiredBar) : 52;
+  const cmi = useMemo(() => calculateCompletePumpRoom(project), [project]);
+  const csCfg = project.controlStation ?? DEFAULT_CONTROL_STATION;
+  const prCfg = project.pumpRoom ?? DEFAULT_PUMP_ROOM;
+  const hCfg = project.hydrantConfig ?? DEFAULT_HYDRANT_CONFIG;
+  const hCrit = BRAZILIAN_HYDRANT_CRITERIA[hCfg.riskClass];
+
+  const sysDemand = Math.max(h?.totalDemandLmin ?? 1200, cmi.combinedFlowLmin);
+  const sysHeadM = Math.max(h ? barToMeterH2O(h.sourcePressureRequiredBar) : 52, cmi.combinedRequiredHmtMca);
   const staticLiftM = Math.max(0, (project.floors[project.floors.length - 1]?.elevation ?? 0) - project.reservoir.waterLevelM);
 
   const analysis = useMemo(
@@ -141,6 +155,164 @@ export const PumpsView: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Control Station (VGA) + Dual-Motor Pump Room + Jockey + Generator */}
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 text-xs">
+        {/* Control Station (Posto de Controle / VGA) */}
+        <div className="p-4 rounded-lg bg-[#0F1623] border border-[#1E293B] space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="font-semibold text-white">Posto de Controle — VGA ({csCfg.tag})</h3>
+            <label className="inline-flex items-center gap-1.5 text-[#CBD5E1] cursor-pointer">
+              <input type="checkbox" checked={csCfg.enabled} onChange={(e) => updateControlStation({ enabled: e.target.checked })} />
+              Ativo
+            </label>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            <label className="space-y-1">
+              <span className="text-[#94A3B8]">Tipo</span>
+              <select value={csCfg.type} onChange={(e) => updateControlStation({ type: e.target.value as ControlStationType })} className="w-full px-2 py-1.5 rounded bg-[#0B0F17] border border-[#263142] text-white">
+                <option value="VGA_WET">VGA Úmida</option>
+                <option value="DRY_PIPE">Tubo Seco</option>
+                <option value="PREACTION">Pré-Ação</option>
+                <option value="DELUGE">Dilúvio</option>
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="text-[#94A3B8]">DN (mm)</span>
+              <select value={csCfg.nominalDiameterMm} onChange={(e) => updateControlStation({ nominalDiameterMm: Number(e.target.value) })} className="w-full px-2 py-1.5 rounded bg-[#0B0F17] border border-[#263142] font-mono text-white">
+                {[65, 80, 100, 150, 200].map((d) => <option key={d} value={d}>DN{d}</option>)}
+              </select>
+            </label>
+            <div className="p-2 rounded bg-[#111824] border border-[#2563EB]/40 font-mono tabular-nums">
+              <span className="font-sans text-[10px] text-[#93C5FD] block">Perda VGA</span>
+              <span className="text-sm text-white font-semibold">{cmi.controlStation.headLossMca.toFixed(2)} mca</span>
+              <span className="block text-[10px] text-[#64748B]">{cmi.controlStation.headLossBar.toFixed(3)} bar · {cmi.controlStation.headLossKpa.toFixed(1)} kPa</span>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-3 text-[11px] text-[#CBD5E1]">
+            <label className="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={csCfg.hasButterflyValve} onChange={(e) => updateControlStation({ hasButterflyValve: e.target.checked })} /> Borboleta</label>
+            <label className="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={csCfg.hasCheckValve} onChange={(e) => updateControlStation({ hasCheckValve: e.target.checked })} /> Retenção</label>
+            <label className="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={csCfg.hasFlowSwitch} onChange={(e) => updateControlStation({ hasFlowSwitch: e.target.checked })} /> Chave Fluxo</label>
+            <label className="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={csCfg.hasRetardChamber} onChange={(e) => updateControlStation({ hasRetardChamber: e.target.checked })} /> Retardo/Gongo</label>
+            <label className="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={csCfg.hasMainDrain50mm} onChange={(e) => updateControlStation({ hasMainDrain50mm: e.target.checked })} /> Dreno 2&quot;</label>
+          </div>
+          <div className="rounded bg-[#0B0F17] border border-[#1E293B] overflow-x-auto">
+            <table className="w-full text-left text-[11px]">
+              <thead className="text-[#94A3B8] border-b border-[#1E293B]">
+                <tr><th className="px-2.5 py-1.5">Componente do Posto</th><th className="px-2.5 py-1.5">DN</th><th className="px-2.5 py-1.5 text-right">Leq (m)</th></tr>
+              </thead>
+              <tbody className="divide-y divide-[#1E293B] font-mono">
+                {cmi.controlStation.components.map((cc, i) => (
+                  <tr key={i}><td className="px-2.5 py-1 font-sans text-[#CBD5E1]">{cc.name}</td><td className="px-2.5 py-1 text-[#94A3B8]">DN{cc.dnMm}</td><td className="px-2.5 py-1 text-right text-[#38BDF8]">{cc.subtotalEqM.toFixed(2)}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Dual-Motor Pump Room + Generator + Jockey */}
+        <div className="p-4 rounded-lg bg-[#0F1623] border border-[#1E293B] space-y-3">
+          <h3 className="font-semibold text-white">Casa de Bombas (2 Motores + Gerador + Bomba Jockey)</h3>
+          <div className="grid grid-cols-2 gap-2.5">
+            <label className="space-y-1">
+              <span className="text-[#94A3B8]">Bomba Principal 01</span>
+              <select value={prCfg.mainPump1Driver} onChange={(e) => updatePumpRoom({ mainPump1Driver: e.target.value as 'ELECTRIC_GRID' | 'ELECTRIC_GENERATOR' })} className="w-full px-2 py-1.5 rounded bg-[#0B0F17] border border-[#263142] text-white">
+                <option value="ELECTRIC_GRID">Elétrica (Rede Indep.)</option>
+                <option value="ELECTRIC_GENERATOR">Elétrica + Gerador</option>
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="text-[#94A3B8]">Bomba Principal 02 (Reserva)</span>
+              <select value={prCfg.mainPump2Driver} onChange={(e) => updatePumpRoom({ mainPump2Driver: e.target.value as PumpDriverOption })} className="w-full px-2 py-1.5 rounded bg-[#0B0F17] border border-[#263142] text-white">
+                <option value="DIESEL">Diesel Estacionária</option>
+                <option value="ELECTRIC_GENERATOR">Elétrica + Gerador</option>
+                <option value="ELECTRIC_GRID">Elétrica (Rede Indep.)</option>
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="text-[#94A3B8]">Sucção</span>
+              <select value={prCfg.suctionType} onChange={(e) => updatePumpRoom({ suctionType: e.target.value as 'FLOODED' | 'NEGATIVE_LIFT' })} className="w-full px-2 py-1.5 rounded bg-[#0B0F17] border border-[#263142] text-white">
+                <option value="FLOODED">Afogada (positiva)</option>
+                <option value="NEGATIVE_LIFT">Negativa (c/ escorva)</option>
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="text-[#94A3B8]">DN Sucção / Recalque (mm)</span>
+              <div className="flex gap-1.5">
+                <input type="number" value={prCfg.suctionDiameterMm} onChange={(e) => updatePumpRoom({ suctionDiameterMm: Number(e.target.value) || 150 })} className="w-1/2 px-2 py-1.5 rounded bg-[#0B0F17] border border-[#263142] font-mono text-white" />
+                <input type="number" value={prCfg.dischargeDiameterMm} onChange={(e) => updatePumpRoom({ dischargeDiameterMm: Number(e.target.value) || 100 })} className="w-1/2 px-2 py-1.5 rounded bg-[#0B0F17] border border-[#263142] font-mono text-white" />
+              </div>
+            </label>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono tabular-nums text-[11px]">
+            <div className="p-2 rounded bg-[#111824] border border-[#1E293B]">
+              <span className="font-sans text-[#64748B] block">Motor Principal (×2)</span>
+              <span className="text-white">{cmi.recommendedMotorHp} HP</span>
+              <span className="block text-[10px] text-[#94A3B8]">{cmi.motorPowerCv.toFixed(1)} cv · {cmi.motorPowerKw.toFixed(1)} kW</span>
+            </div>
+            <div className="p-2 rounded bg-[#111824] border border-[#1E293B]">
+              <span className="font-sans text-[#64748B] block">Bomba Jockey</span>
+              <span className="text-[#A78BFA]">{cmi.jockeyFlowLmin} L/min</span>
+              <span className="block text-[10px] text-[#94A3B8]">{cmi.jockeyHeadMca} mca · {Math.max(1.5, cmi.jockeyPowerHp).toFixed(1)} HP</span>
+            </div>
+            <div className="p-2 rounded bg-[#111824] border border-[#1E293B]">
+              <span className="font-sans text-[#64748B] block">Gerador Emerg.</span>
+              <span className={cmi.generatorRequired ? 'text-[#FCD34D]' : 'text-[#64748B]'}>
+                {cmi.generatorRequired ? `${cmi.generatorRecommendedKva} kVA` : 'N/A'}
+              </span>
+              <span className="block text-[10px] text-[#94A3B8]">{cmi.generatorRequired ? `Pico ${cmi.generatorPeakKva} kVA` : 'Diesel reserva'}</span>
+            </div>
+            <div className="p-2 rounded bg-[#111824] border border-[#1E293B]">
+              <span className="font-sans text-[#64748B] block">Perdas CMI</span>
+              <span className="text-[#38BDF8]">{(cmi.suctionLossMca + cmi.dischargeLossMca).toFixed(2)} mca</span>
+              <span className="block text-[10px] text-[#94A3B8]">Suc {cmi.suctionLossMca} / Rec {cmi.dischargeLossMca}</span>
+            </div>
+          </div>
+          {/* Pressure Setpoints Ladder */}
+          <div className="p-2.5 rounded bg-[#0B0F17] border border-[#1E293B] text-[11px] font-mono flex flex-wrap justify-between gap-2">
+            <span className="text-[#94A3B8]">Pressostatos:</span>
+            <span className="text-[#DDD6FE]">Jockey Desl. {cmi.setpointsBar.jockeyStop} b</span>
+            <span className="text-[#A78BFA]">Jockey Liga {cmi.setpointsBar.jockeyStart} b</span>
+            <span className="text-[#34D399]">BP-01 Liga {cmi.setpointsBar.main1Start} b</span>
+            <span className="text-[#FCD34D]">BP-02 Res. {cmi.setpointsBar.backup2Start} b</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Full Pump Room Component List */}
+      <div className="rounded-lg bg-[#0F1623] border border-[#1E293B] overflow-x-auto">
+        <div className="px-4 py-2.5 border-b border-[#1E293B] text-xs font-semibold text-white">
+          Lista Completa de Componentes da Casa de Bombas (CMI — NBR 13714 / COSCIP-RJ / NFPA 20)
+        </div>
+        <table className="w-full text-left text-xs">
+          <thead className="bg-[#111824] text-[#94A3B8] border-b border-[#1E293B]">
+            <tr>
+              <th className="px-3 py-2 font-medium">Componente</th>
+              <th className="px-3 py-2 font-medium">Especificação Técnica</th>
+              <th className="px-3 py-2 font-medium text-right">Qtd</th>
+              <th className="px-3 py-2 font-medium">Observação</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#1E293B]">
+            {cmi.components.map((comp, idx) => (
+              <tr key={idx}>
+                <td className="px-3 py-2 text-white font-medium">{comp.item}</td>
+                <td className="px-3 py-2 text-[#CBD5E1] font-mono text-[11px]">{comp.spec}</td>
+                <td className="px-3 py-2 text-right font-mono text-[#38BDF8]">{comp.qty}</td>
+                <td className="px-3 py-2 text-[#94A3B8]">{comp.note}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Vector Installation Details */}
+      <InstallationDetailsPanel
+        pumpRoom={cmi}
+        hoseLengthM={hCfg.hoseLengthM}
+        hoseDiameterMm={hCfg.hoseDiameterMm}
+        cabinetDims={hCrit.cabinetDimensions}
+      />
 
       {/* NFPA 20 Verification Table */}
       <div className="rounded-lg bg-[#0F1623] border border-[#1E293B] overflow-x-auto">

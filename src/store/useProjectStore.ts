@@ -10,11 +10,15 @@ import type {
   CadTool,
   ClashItem,
   CompartmentZone,
+  ControlStationConfig,
+  HydrantPoint,
+  HydrantSystemConfig,
   NetworkTopologyType,
   PipeMaterialId,
   PipeNode,
   PipeSegment,
   PumpConfiguration,
+  PumpRoomConfig,
   ReservoirConfiguration,
   SprinklerHead,
   SprinklerOrientation,
@@ -39,6 +43,13 @@ import {
   createTowerOnPodiumTemplate,
 } from '../engines/projectTemplates';
 import { analyzeRemoteArea, generateSprinklersForZone } from '../engines/sprinklerLayout';
+import {
+  autoPlaceHydrantsForFloor,
+  BRAZILIAN_HYDRANT_CRITERIA,
+  DEFAULT_CONTROL_STATION,
+  DEFAULT_HYDRANT_CONFIG,
+  DEFAULT_PUMP_ROOM,
+} from '../engines/fireProtectionExtras';
 
 const STORAGE_KEY = 'sygma_sprinkcad_pro_2027_v2';
 
@@ -147,6 +158,16 @@ interface StoreState {
   addAiEntry: (entry: Omit<AiRecommendation, 'id' | 'createdAt'>) => void;
   approveAiAction: (id: string) => void;
   rejectAiAction: (id: string) => void;
+
+  // FX Daily Rate, Control Station (VGA), Pump Room (CMI) & Hydrants (NBR 13714 / COSCIP-RJ)
+  fetchLiveEurBrlRate: () => Promise<void>;
+  updateControlStation: (patch: Partial<ControlStationConfig>) => void;
+  updatePumpRoom: (patch: Partial<PumpRoomConfig>) => void;
+  updateHydrantConfig: (patch: Partial<HydrantSystemConfig>) => void;
+  addHydrant: (x: number, y: number, floorId: string, kind?: HydrantPoint['kind']) => void;
+  autoPlaceHydrants: (floorId?: string) => void;
+  clearFloorHydrants: (floorId: string) => void;
+  removeHydrant: (id: string) => void;
 }
 
 function loadInitialProject(): SygmaProjectModel {
@@ -1422,6 +1443,188 @@ export const useProjectStore = create<StoreState>((set, get) => {
         const next = {
           ...s.project,
           aiHistory: s.project.aiHistory.map((a) => (a.id === id ? { ...a, status: 'REJEITADA' as const } : a)),
+        };
+        persistProject(next);
+        return { project: next };
+      });
+    },
+
+    fetchLiveEurBrlRate: async () => {
+      try {
+        const resp = await fetch('/api/fx/eur-brl');
+        if (!resp.ok) {
+          const err = (await resp.json().catch(() => ({}))) as { error?: string };
+          set({
+            toastMessage: {
+              text: err.error || 'Falha ao consultar câmbio do dia EUR/BRL. Edite a taxa manualmente.',
+              tone: 'warning',
+            },
+          });
+          return;
+        }
+        const data = (await resp.json()) as { rate: number; source: string; updatedAt: string };
+        set((s) => {
+          const next: SygmaProjectModel = {
+            ...s.project,
+            metadata: {
+              ...s.project.metadata,
+              currency: 'BRL',
+              eurToBrlRate: data.rate,
+              fxRateDate: data.updatedAt,
+              fxRateSource: data.source,
+            },
+          };
+          persistProject(next);
+          return {
+            project: next,
+            toastMessage: {
+              text: `Câmbio do dia aplicado: 1 EUR = R$ ${data.rate.toFixed(4)} (${data.source}).`,
+              tone: 'success',
+            },
+          };
+        });
+      } catch {
+        set({
+          toastMessage: {
+            text: 'Sem ligação ao servidor de câmbio. Informe a taxa EUR/BRL manualmente.',
+            tone: 'warning',
+          },
+        });
+      }
+    },
+
+    updateControlStation: (patch) => {
+      set((s) => {
+        const curr = s.project.controlStation ?? DEFAULT_CONTROL_STATION;
+        const next: SygmaProjectModel = {
+          ...s.project,
+          controlStation: { ...curr, ...patch },
+          modelRevision: s.project.modelRevision + 1,
+        };
+        persistProject(next);
+        return { project: next };
+      });
+    },
+
+    updatePumpRoom: (patch) => {
+      set((s) => {
+        const curr = s.project.pumpRoom ?? DEFAULT_PUMP_ROOM;
+        const next: SygmaProjectModel = {
+          ...s.project,
+          pumpRoom: { ...curr, ...patch },
+          modelRevision: s.project.modelRevision + 1,
+        };
+        persistProject(next);
+        return { project: next };
+      });
+    },
+
+    updateHydrantConfig: (patch) => {
+      set((s) => {
+        const curr = s.project.hydrantConfig ?? DEFAULT_HYDRANT_CONFIG;
+        const merged = { ...curr, ...patch };
+        // If user switched riskClass without explicitly overriding flow/hose/nozzle, apply Brazilian standard values
+        if (patch.riskClass && patch.flowPerHydrantLmin === undefined) {
+          const c = BRAZILIAN_HYDRANT_CRITERIA[patch.riskClass];
+          merged.flowPerHydrantLmin = c.flowPerHydrantLmin;
+          merged.simultaneousCount = c.simultaneousCount;
+          merged.hoseDiameterMm = c.hoseDiameterMm;
+          merged.hoseLengthM = c.hoseLengthM;
+          merged.nozzleDiameterMm = c.nozzleDiameterMm;
+          merged.minNozzlePressureMca = c.minNozzlePressureMca;
+          merged.distributionPipeDnMm = c.pipeDnMm;
+          merged.hydrantReserveL = c.baseReserveL;
+        }
+        const next: SygmaProjectModel = {
+          ...s.project,
+          hydrantConfig: merged,
+          modelRevision: s.project.modelRevision + 1,
+        };
+        persistProject(next);
+        return { project: next };
+      });
+    },
+
+    addHydrant: (x, y, floorId, kind = 'SIMPLES') => {
+      const s = get();
+      const floor = s.project.floors.find((f) => f.id === floorId) ?? s.project.floors[0];
+      const cfg = s.project.hydrantConfig ?? DEFAULT_HYDRANT_CONFIG;
+      const crit = BRAZILIAN_HYDRANT_CRITERIA[cfg.riskClass];
+      const existing = s.project.hydrants ?? [];
+      const count = existing.filter((h) => h.kind !== 'RECALQUE').length;
+      const pt: HydrantPoint = {
+        id: createId('HYD'),
+        tag: kind === 'RECALQUE' ? `HR-${existing.filter((h) => h.kind === 'RECALQUE').length + 1}` : `H-${String(count + 1).padStart(2, '0')}`,
+        floorId,
+        x: Number(x.toFixed(2)),
+        y: Number(y.toFixed(2)),
+        z: Number((floor.elevation + (kind === 'RECALQUE' ? 0.25 : 1.2)).toFixed(2)),
+        kind,
+        activeInCalc: false,
+        cabinetSpec: kind === 'RECALQUE' ? 'Hidrante de Recalque Ø63 mm (2.1/2")' : `Abrigo ${crit.cabinetDimensions} · 2×15 m Ø${cfg.hoseDiameterMm} mm`,
+        validationState: 'CONFIRMED',
+      };
+      set((state) => {
+        const next: SygmaProjectModel = {
+          ...state.project,
+          hydrants: [...(state.project.hydrants ?? []), pt],
+          modelRevision: state.project.modelRevision + 1,
+        };
+        persistProject(next);
+        return {
+          project: next,
+          toastMessage: { text: `Hidrante ${pt.tag} inserido em (${pt.x}, ${pt.y}).`, tone: 'success' },
+        };
+      });
+    },
+
+    autoPlaceHydrants: (floorId) => {
+      const s = get();
+      const targets = floorId ? [floorId] : s.project.floors.map((f) => f.id);
+      let nextHydrants = [...(s.project.hydrants ?? [])];
+      let added = 0;
+      for (const fid of targets) {
+        nextHydrants = nextHydrants.filter((h) => h.floorId !== fid);
+        const placed = autoPlaceHydrantsForFloor({ ...s.project, hydrants: nextHydrants }, fid);
+        nextHydrants.push(...placed);
+        added += placed.length;
+      }
+      set((state) => {
+        const next: SygmaProjectModel = {
+          ...state.project,
+          hydrants: nextHydrants,
+          hydrantConfig: { ...(state.project.hydrantConfig ?? DEFAULT_HYDRANT_CONFIG), enabled: true },
+          modelRevision: state.project.modelRevision + 1,
+        };
+        persistProject(next);
+        return {
+          project: next,
+          toastMessage: {
+            text: `${added} hidrante(s) distribuído(s) conforme distância máx. de caminhamento (${BRAZILIAN_HYDRANT_CRITERIA[(next.hydrantConfig ?? DEFAULT_HYDRANT_CONFIG).riskClass].maxTravelDistanceM} m).`,
+            tone: 'success',
+          },
+        };
+      });
+    },
+
+    clearFloorHydrants: (floorId) => {
+      set((state) => {
+        const next: SygmaProjectModel = {
+          ...state.project,
+          hydrants: (state.project.hydrants ?? []).filter((h) => h.floorId !== floorId),
+          modelRevision: state.project.modelRevision + 1,
+        };
+        persistProject(next);
+        return { project: next };
+      });
+    },
+
+    removeHydrant: (id) => {
+      set((state) => {
+        const next: SygmaProjectModel = {
+          ...state.project,
+          hydrants: (state.project.hydrants ?? []).filter((h) => h.id !== id),
+          modelRevision: state.project.modelRevision + 1,
         };
         persistProject(next);
         return { project: next };

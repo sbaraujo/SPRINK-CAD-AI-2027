@@ -28,6 +28,7 @@ export type CadLayerId =
   | 'PIPES_MAIN'
   | 'PIPES_BRANCH'
   | 'EQUIPMENT'
+  | 'HYDRANTS'
   | 'DIMENSIONS'
   | 'ANNOTATIONS'
   | 'UNDERLAY';
@@ -418,6 +419,9 @@ export interface SygmaProjectMetadata {
   jurisdiction: string;
   unitSystem: UnitSystem;
   currency: 'EUR' | 'BRL' | 'USD';
+  eurToBrlRate?: number; // daily FX rate EUR -> BRL
+  fxRateDate?: string;
+  fxRateSource?: string;
   wasteFactorPct: number;
   laborCostPct: number;
   hydraulicMethod: HydraulicMethod;
@@ -429,6 +433,99 @@ export interface SygmaProjectMetadata {
   systemType?: SprinklerSystemType;
   commodityClass?: string;
   notes: string;
+}
+
+export type BrazilianHydrantRiskClass =
+  | 'LEVE_1'
+  | 'MEDIO_2'
+  | 'MEDIO_3'
+  | 'ELEVADO_4'
+  | 'CLASSE_A_RJ'
+  | 'CLASSE_B_RJ'
+  | 'CLASSE_C_RJ';
+
+export type ControlStationType = 'VGA_WET' | 'DRY_PIPE' | 'PREACTION' | 'DELUGE';
+
+export type PumpDriverOption = 'ELECTRIC_GRID' | 'ELECTRIC_GENERATOR' | 'DIESEL';
+
+export interface ControlStationConfig {
+  enabled: boolean;
+  tag: string;
+  type: ControlStationType;
+  nominalDiameterMm: number; // 65, 80, 100, 150, 200
+  hasButterflyValve: boolean;
+  hasFlowSwitch: boolean;
+  hasRetardChamber: boolean;
+  hasMainDrain50mm: boolean;
+  hasTestDrain: boolean;
+  hasCheckValve: boolean;
+  equivalentLengthOverrideM?: number; // optional manual override
+  notes?: string;
+}
+
+export interface PumpRoomConfig {
+  mainPump1Driver: 'ELECTRIC_GRID' | 'ELECTRIC_GENERATOR';
+  mainPump2Driver: PumpDriverOption; // standby / backup pump
+  generatorEnabled: boolean;
+  generatorPowerFactor: number; // e.g. 0.8
+  generatorReservePct: number; // e.g. 25%
+  generatorStartingFactor: number; // e.g. 1.6 (soft-starter/star-delta) to 2.5 (DOL)
+  suctionType: 'FLOODED' | 'NEGATIVE_LIFT';
+  suctionDiameterMm: number;
+  suctionLengthM: number;
+  suctionLiftM: number; // positive lift height if NEGATIVE_LIFT
+  dischargeDiameterMm: number;
+  dischargeLengthM: number;
+  primingTankLiters: number;
+  primingTankHeightM: number;
+  hasFlowMeter: boolean;
+  hasReliefValve: boolean;
+  hasCirculationRelief: boolean;
+  hasFireDoorPcf: boolean;
+  hasFloorDrain: boolean;
+  hasCo2Extinguisher: boolean;
+  jockeyEnabled: boolean;
+  jockeyFlowPct: number; // % of main flow (default 2%)
+  jockeyStartDeltaBar: number; // above main start
+  jockeyStopDeltaBar: number; // above jockey start
+  mainStartDeltaBar: number; // above required operating pressure
+  backupStartDeltaBar: number; // below main start
+  roomWidthM: number;
+  roomLengthM: number;
+  roomHeightM: number;
+}
+
+export interface HydrantPoint {
+  id: string;
+  tag: string;
+  floorId: string;
+  x: number;
+  y: number;
+  z: number;
+  kind: 'SIMPLES' | 'DUPLO' | 'RECALQUE';
+  activeInCalc: boolean;
+  cabinetSpec: string;
+  validationState: ElementValidationState;
+}
+
+export interface HydrantSystemConfig {
+  enabled: boolean;
+  riskClass: BrazilianHydrantRiskClass;
+  standardRef: 'NBR13714' | 'COSCIP_RJ' | 'IT22_SP';
+  simultaneousCount: number; // usually 2
+  flowPerHydrantLmin: number;
+  hoseDiameterMm: number; // 38 or 63
+  hoseLengthM: number; // e.g. 30 (2x15m)
+  hoseCFactor: number; // 140 typical lined hose
+  nozzleDiameterMm: number; // 13, 16, 19, 25
+  nozzleType: 'CONICO' | 'REGULAVEL';
+  minNozzlePressureMca: number;
+  distributionPipeDnMm: number; // 65, 80, 100
+  distributionLengthM: number;
+  pipeCFactor: number; // 120
+  includeWithSprinklers: boolean;
+  simultaneousMode: 'COMBINADO_SIMULTANEO' | 'MAIOR_DEMANDA';
+  hydrantReserveL: number;
 }
 
 export interface SygmaProjectModel {
@@ -445,6 +542,10 @@ export interface SygmaProjectModel {
   annotations: CadAnnotation[];
   pump: PumpConfiguration;
   reservoir: ReservoirConfiguration;
+  controlStation?: ControlStationConfig;
+  pumpRoom?: PumpRoomConfig;
+  hydrantConfig?: HydrantSystemConfig;
+  hydrants?: HydrantPoint[];
   modelRevision: number;
   hydraulicResults: HydraulicRunResult | null;
   hydraulicResultsRevision: number; // matches modelRevision when valid
@@ -459,6 +560,7 @@ export type ActiveWorkspaceTab =
   | 'CAD'
   | 'ARQUITETURA'
   | 'SPRINKLERS'
+  | 'HIDRANTES'
   | 'TUBAGENS'
   | 'HIDRAULICA'
   | 'BOMBAS'
@@ -483,6 +585,7 @@ export type CadTool =
   | 'ZONE_POLY'
   | 'REMOTE_AREA'
   | 'SPRINKLER'
+  | 'HYDRANT'
   | 'PIPE'
   | 'DIMENSION'
   | 'TEXT'

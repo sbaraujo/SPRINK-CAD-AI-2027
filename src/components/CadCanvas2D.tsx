@@ -18,6 +18,7 @@ import {
   Pentagon,
   Scan,
   Layers,
+  Flame,
 } from 'lucide-react';
 import { useProjectStore } from '../store/useProjectStore';
 import { applyOrthoConstraint, dist2D, snapToGrid } from '../engines/geometry';
@@ -35,6 +36,7 @@ const TOOLS: Array<{ id: CadTool; label: string; icon: React.ComponentType<{ cla
   { id: 'ZONE_POLY', label: 'Zona Polig.', icon: Pentagon },
   { id: 'REMOTE_AREA', label: 'Área Remota', icon: Scan },
   { id: 'SPRINKLER', label: 'Sprinkler', icon: Crosshair },
+  { id: 'HYDRANT', label: 'Hidrante', icon: Flame },
   { id: 'PIPE', label: 'Tubagem', icon: GitBranch },
   { id: 'DIMENSION', label: 'Cota', icon: Ruler },
   { id: 'TEXT', label: 'Texto', icon: Type },
@@ -63,6 +65,7 @@ export const CadCanvas2D: React.FC = () => {
     addArchElement,
     addZone,
     addSprinkler,
+    addHydrant,
     moveSprinkler,
     addPipeBetweenPoints,
     addAnnotation,
@@ -528,6 +531,54 @@ export const CadCanvas2D: React.FC = () => {
       }
     }
 
+    // 7b. Hydrants (NBR 13434-2 symbol + 30 m coverage ring when tool active)
+    if (isVisible('HYDRANTS')) {
+      for (const hy of (project.hydrants ?? []).filter((hItem) => hItem.floorId === activeFloorId)) {
+        const sp = worldToScreen(hy.x, hy.y, w, h);
+        const isRecalque = hy.kind === 'RECALQUE';
+
+        if (!isRecalque && activeTool === 'HYDRANT') {
+          const rCov = 30 * view.scale;
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, rCov, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(239,68,68,0.035)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(239,68,68,0.28)';
+          ctx.setLineDash([6, 6]);
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        const sz = Math.max(8, Math.min(13, view.scale * 0.34));
+        ctx.fillStyle = isRecalque ? '#F59E0B' : '#DC2626';
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.rect(sp.x - sz, sp.y - sz, sz * 2, sz * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, sz * 0.55, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '700 8px "IBM Plex Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(isRecalque ? 'HR' : 'H', sp.x, sp.y + 2.8);
+
+        if (view.scale >= 14) {
+          ctx.fillStyle = isRecalque ? '#FCD34D' : '#FCA5A5';
+          ctx.font = '600 10px "IBM Plex Mono", monospace';
+          ctx.textAlign = 'left';
+          ctx.fillText(hy.tag, sp.x + sz + 4, sp.y + 3.5);
+        }
+      }
+    }
+
     // 8. Annotations & Dimensions
     for (const ann of project.annotations.filter((a) => a.floorId === activeFloorId)) {
       if (ann.type === 'TEXT' && isVisible('ANNOTATIONS')) {
@@ -720,6 +771,10 @@ export const CadCanvas2D: React.FC = () => {
     }
     if (activeTool === 'SPRINKLER') {
       addSprinkler(wp.x, wp.y, activeFloorId, 'PENDENT', 80);
+      return;
+    }
+    if (activeTool === 'HYDRANT') {
+      addHydrant(wp.x, wp.y, activeFloorId, 'SIMPLES');
       return;
     }
     if (activeTool === 'COLUMN') {
@@ -1134,6 +1189,7 @@ export const CadCanvas2D: React.FC = () => {
           {activeTool === 'CALIBRATE' && <span className="text-[#10B981]">Clique 2 pontos de distância conhecida na planta</span>}
           {activeTool === 'ZONE_POLY' && <span className="text-[#38BDF8]">Clique os vértices da zona; feche com Enter ou no ponto verde</span>}
           {activeTool === 'REMOTE_AREA' && <span className="text-[#FCD34D]">Arraste/clique 2 cantos para definir a área remota de cálculo</span>}
+          {activeTool === 'HYDRANT' && <span className="text-[#FCA5A5]">Clique na planta para inserir um abrigo de hidrante (anel 30 m NBR 13714)</span>}
         </div>
 
         {/* Calibration Modal */}

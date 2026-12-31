@@ -1,5 +1,5 @@
-import React, { useMemo } from 'react';
-import { Download, Wrench, AlertOctagon, CheckCircle2, Box } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Download, Wrench, AlertOctagon, CheckCircle2, Box, RefreshCw } from 'lucide-react';
 import { useProjectStore } from '../store/useProjectStore';
 import { detectInterferences } from '../engines/interferenceEngine';
 import { boqToCsv, boqToExcelSpreadsheet, generateProjectBoq } from '../engines/materialsEngine';
@@ -89,8 +89,18 @@ export const ClashDetectionView: React.FC = () => {
 };
 
 export const MaterialsBoqView: React.FC = () => {
-  const { project, updateMetadata } = useProjectStore();
+  const { project, updateMetadata, fetchLiveEurBrlRate } = useProjectStore();
+  const [fxLoading, setFxLoading] = useState(false);
   const boq = useMemo(() => generateProjectBoq(project), [project]);
+
+  const handleRefreshFx = async () => {
+    setFxLoading(true);
+    try {
+      await fetchLiveEurBrlRate();
+    } finally {
+      setFxLoading(false);
+    }
+  };
 
   return (
     <div className="h-full overflow-y-auto p-5 space-y-5 bg-[#0B0F17]">
@@ -98,7 +108,12 @@ export const MaterialsBoqView: React.FC = () => {
         <div>
           <h2 className="text-sm font-semibold text-white">Quantificação, BOQ e Orçamento Estimado</h2>
           <p className="text-xs text-[#94A3B8]">
-            Preços de referência configuráveis ({boq.priceDate}). Não representam cotações vinculativas de mercado.
+            Preços de referência configuráveis ({boq.priceDate}).{' '}
+            {boq.currency === 'BRL' && (
+              <span className="font-mono text-[#38BDF8]">
+                Câmbio: 1 EUR = R$ {boq.fxRateApplied.toFixed(4)} ({boq.fxRateSource})
+              </span>
+            )}
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
@@ -107,10 +122,37 @@ export const MaterialsBoqView: React.FC = () => {
             onChange={(e) => updateMetadata({ currency: e.target.value as 'EUR' | 'BRL' | 'USD' })}
             className="px-2.5 py-1.5 rounded bg-[#0F1623] border border-[#263142] text-xs font-mono text-white cursor-pointer"
           >
-            <option value="EUR">EUR</option>
-            <option value="BRL">BRL</option>
-            <option value="USD">USD</option>
+            <option value="EUR">EUR (€)</option>
+            <option value="BRL">BRL (R$)</option>
+            <option value="USD">USD ($)</option>
           </select>
+          {project.metadata.currency === 'BRL' && (
+            <>
+              <input
+                type="number"
+                step="0.01"
+                min="1"
+                max="20"
+                title="Taxa EUR → BRL manual (R$ por 1 EUR)"
+                value={project.metadata.eurToBrlRate ?? boq.fxRateApplied}
+                onChange={(e) => {
+                  const val = parseFloat(e.target.value);
+                  if (Number.isFinite(val) && val > 0) {
+                    updateMetadata({ eurToBrlRate: val, fxRateSource: 'Taxa manual do engenheiro' });
+                  }
+                }}
+                className="w-20 px-2 py-1.5 rounded bg-[#0F1623] border border-[#263142] text-xs font-mono text-white"
+              />
+              <button
+                onClick={handleRefreshFx}
+                disabled={fxLoading}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-[#064E3B]/70 border border-[#10B981]/50 text-xs font-medium text-[#A7F3D0] hover:bg-[#065F46] disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${fxLoading ? 'animate-spin' : ''}`} />
+                {fxLoading ? 'Atualizando...' : 'Atualizar Câmbio do Dia (R$)'}
+              </button>
+            </>
+          )}
           <button
             onClick={() => triggerFileDownload(`${project.metadata.code}_BOQ.csv`, boqToCsv(boq), 'text/csv;charset=utf-8')}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#1E293B] text-xs font-medium text-white hover:bg-[#334155] cursor-pointer"

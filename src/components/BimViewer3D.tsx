@@ -470,6 +470,23 @@ export const BimViewer3D: React.FC = () => {
       group.add(sg);
     }
 
+    // Hydrants (Brazilian recessed wall cabinets 60x90x25 cm + ground recalque box)
+    const recalqueMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4, metalness: 0.5 });
+    for (const hy of project.hydrants ?? []) {
+      if (!activeFloorIds.has(hy.floorId)) continue;
+      if (hy.kind === 'RECALQUE') {
+        const recBox = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.3, 0.45), recalqueMat);
+        recBox.position.set(hy.x, hy.z, hy.y);
+        recBox.userData = { pickKind: 'EQUIPMENT', pickId: hy.id, label: `${hy.tag} — Hidrante de Recalque` };
+        group.add(recBox);
+      } else {
+        const cab = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.9, 0.25), redMetalMat);
+        cab.position.set(hy.x, hy.z, hy.y);
+        cab.userData = { pickKind: 'EQUIPMENT', pickId: hy.id, label: `${hy.tag} — Abrigo de Hidrante (${hy.kind})` };
+        group.add(cab);
+      }
+    }
+
     // Composite Pump & Reservoir on P0
     if (activeFloorIds.has('FL-00') || activeFloors.some((f) => f.levelIndex === 0)) {
       const pumpGroup = new THREE.Group();

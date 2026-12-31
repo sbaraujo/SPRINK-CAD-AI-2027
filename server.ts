@@ -48,6 +48,65 @@ async function startServer() {
     });
   });
 
+  // Live daily EUR -> BRL exchange rate cache (1 hour TTL)
+  let fxCache: { rate: number; source: string; updatedAt: string; fetchedAtMs: number } | null = null;
+  app.get('/api/fx/eur-brl', async (_req, res) => {
+    const now = Date.now();
+    if (fxCache && now - fxCache.fetchedAtMs < 3600_000) {
+      res.json({ rate: fxCache.rate, source: fxCache.source, updatedAt: fxCache.updatedAt, live: true, cached: true });
+      return;
+    }
+    try {
+      const r1 = await fetch('https://economia.awesomeapi.com.br/json/last/EUR-BRL', {
+        signal: AbortSignal.timeout(5000),
+      });
+      if (r1.ok) {
+        const j = (await r1.json()) as { EURBRL?: { bid?: string; create_date?: string } };
+        const bid = Number(j?.EURBRL?.bid);
+        if (Number.isFinite(bid) && bid > 1 && bid < 20) {
+          fxCache = {
+            rate: Number(bid.toFixed(4)),
+            source: 'AwesomeAPI (EUR-BRL)',
+            updatedAt: j?.EURBRL?.create_date ?? new Date().toISOString(),
+            fetchedAtMs: now,
+          };
+          res.json({ rate: fxCache.rate, source: fxCache.source, updatedAt: fxCache.updatedAt, live: true, cached: false });
+          return;
+        }
+      }
+    } catch {
+      // Fallback to Frankfurter below
+    }
+    try {
+      const r2 = await fetch('https://api.frankfurter.app/latest?from=EUR&to=BRL', {
+        signal: AbortSignal.timeout(5000),
+      });
+      if (r2.ok) {
+        const j2 = (await r2.json()) as { date?: string; rates?: { BRL?: number } };
+        const brl = Number(j2?.rates?.BRL);
+        if (Number.isFinite(brl) && brl > 1 && brl < 20) {
+          fxCache = {
+            rate: Number(brl.toFixed(4)),
+            source: 'BCE / Frankfurter (EUR-BRL)',
+            updatedAt: j2?.date ?? new Date().toISOString(),
+            fetchedAtMs: now,
+          };
+          res.json({ rate: fxCache.rate, source: fxCache.source, updatedAt: fxCache.updatedAt, live: true, cached: false });
+          return;
+        }
+      }
+    } catch {
+      // Offline or blocked
+    }
+    if (fxCache) {
+      res.json({ rate: fxCache.rate, source: `${fxCache.source} (cache anterior)`, updatedAt: fxCache.updatedAt, live: false, cached: true });
+      return;
+    }
+    res.status(503).json({
+      error: 'Não foi possível consultar a cotação diária EUR/BRL no momento. Informe a taxa manualmente.',
+    });
+  });
+
   app.post('/api/ai/copilot', async (req, res) => {
     const ai = getAiClient();
     if (!ai) {

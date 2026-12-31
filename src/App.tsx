@@ -4,6 +4,7 @@ import {
   PenTool,
   Building2,
   Droplets,
+  Flame,
   GitBranch,
   Gauge,
   Activity,
@@ -38,6 +39,7 @@ import {
 } from './components/DesignToolsViews';
 import { AiCopilotView } from './components/AiCopilotView';
 import { ManualView } from './components/ManualView';
+import { HydrantsView } from './components/HydrantsView';
 import type { ActiveWorkspaceTab } from './types/projectModel';
 
 const NAV_ITEMS: Array<{
@@ -49,6 +51,7 @@ const NAV_ITEMS: Array<{
   { id: 'CAD', label: 'CAD', icon: PenTool },
   { id: 'ARQUITETURA', label: 'Arquitetura', icon: Building2 },
   { id: 'SPRINKLERS', label: 'Sprinklers', icon: Droplets },
+  { id: 'HIDRANTES', label: 'Hidrantes', icon: Flame },
   { id: 'TUBAGENS', label: 'Tubagens', icon: GitBranch },
   { id: 'HIDRAULICA', label: 'Hidráulica', icon: Gauge },
   { id: 'BOMBAS', label: 'Bombas', icon: Activity },
@@ -213,6 +216,7 @@ export default function App() {
             {activeTab === 'CAD' && <CadCanvas2D />}
             {activeTab === 'ARQUITETURA' && <ArchitectureImportView />}
             {activeTab === 'SPRINKLERS' && <SprinklersDesignView />}
+            {activeTab === 'HIDRANTES' && <HydrantsView />}
             {activeTab === 'TUBAGENS' && <PipeRoutingView />}
             {activeTab === 'HIDRAULICA' && <HydraulicsView />}
             {activeTab === 'BOMBAS' && <PumpsView />}

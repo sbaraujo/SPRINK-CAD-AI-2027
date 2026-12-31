@@ -10,6 +10,13 @@ import { countNonOrthogonalPipes, enforceOrthogonal90Pipes } from './pipeRouting
 import { analyzePumpAndSupply } from './pumpAndReservoir';
 import { analyzeRemoteArea } from './sprinklerLayout';
 import { barToMeterH2O } from './units';
+import {
+  BRAZILIAN_HYDRANT_CRITERIA,
+  calculateCompletePumpRoom,
+  DEFAULT_CONTROL_STATION,
+  DEFAULT_HYDRANT_CONFIG,
+  DEFAULT_PUMP_ROOM,
+} from './fireProtectionExtras';
 
 export function exportFloorToDxf(project: SygmaProjectModel, floorId: string): string {
   const out: string[] = [];
@@ -1213,4 +1220,585 @@ function addPdfFooters(doc: jsPDF, project: SygmaProjectModel, dateStr: string, 
     doc.text(`${project.metadata.company || 'SYGMA AIS'} · ${project.metadata.code} Rev.${project.metadata.revision} · ${dateStr}`, 14, 291);
     doc.text(`Página ${p} de ${totalPages}`, 196, 291, { align: 'right' });
   }
+}
+
+/**
+ * Draws compact vector engineering sketches inside jsPDF so the Executive Memorial PDF
+ * includes installation details inspired by the attached Brazilian fire-safety drawings.
+ */
+function drawExecutiveInstallationDetails(doc: jsPDF, startY: number, pumpRes: ReturnType<typeof calculateCompletePumpRoom>): void {
+  // Top-left: CMI Pump Room (2 main pumps + Jockey + manifolds)
+  const bx1 = 14;
+  const by1 = startY;
+  const bw = 88;
+  const bh = 58;
+  doc.setDrawColor(100, 116, 139);
+  doc.setFillColor(248, 250, 252);
+  doc.rect(bx1, by1, bw, bh, 'FD');
+  doc.setFontSize(7.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text('DET. 01 — CASA DE BOMBAS (CMI: 2 PRINC. + JOCKEY)', bx1 + 2, by1 + 5);
+
+  // Suction header (blue)
+  doc.setDrawColor(37, 99, 235);
+  doc.setLineWidth(1.0);
+  doc.line(bx1 + 6, by1 + 42, bx1 + 78, by1 + 42);
+  // Discharge header (red)
+  doc.setDrawColor(220, 38, 38);
+  doc.line(bx1 + 6, by1 + 16, bx1 + 78, by1 + 16);
+
+  // Branches for Pump 1, Pump 2, Jockey
+  const pumps = [
+    { x: bx1 + 22, label: 'BP-01', sub: `${pumpRes.recommendedMotorHp} HP`, col: [220, 38, 38] as [number, number, number] },
+    { x: bx1 + 48, label: 'BP-02', sub: 'RES.', col: [217, 119, 6] as [number, number, number] },
+    { x: bx1 + 71, label: 'JCK', sub: `${pumpRes.jockeyPowerHp.toFixed(1)} HP`, col: [16, 185, 129] as [number, number, number] },
+  ];
+  doc.setLineWidth(0.5);
+  pumps.forEach((p, idx) => {
+    doc.setDrawColor(37, 99, 235);
+    doc.line(p.x, by1 + 42, p.x, by1 + 33);
+    doc.setDrawColor(220, 38, 38);
+    doc.line(p.x, by1 + 25, p.x, by1 + 16);
+    doc.setFillColor(p.col[0], p.col[1], p.col[2]);
+    doc.circle(p.x, by1 + 29, idx === 2 ? 3.2 : 4.2, 'F');
+    doc.setFontSize(5.5);
+    doc.setTextColor(255, 255, 255);
+    doc.text(p.label, p.x, by1 + 30, { align: 'center' });
+    doc.setTextColor(30, 41, 59);
+    doc.text(p.sub, p.x, by1 + 47, { align: 'center' });
+    // Check valve symbol
+    doc.setDrawColor(15, 23, 42);
+    doc.line(p.x - 1.5, by1 + 21, p.x + 1.5, by1 + 21);
+  });
+  doc.setFontSize(5.5);
+  doc.setTextColor(71, 85, 105);
+  doc.text('PCF 0,60×1,80 m · Ralo 10×10 cm · CO₂ 4 kg · Red. excêntrica sucção', bx1 + 2, by1 + 54);
+  doc.text('Quadros 1+1+J · Manômetros 0-16 kgf/cm² · Alívio / Test-Header', bx1 + 2, by1 + 57);
+
+  // Top-right: Posto de Controle (VGA)
+  const bx2 = 108;
+  doc.setDrawColor(100, 116, 139);
+  doc.setFillColor(248, 250, 252);
+  doc.rect(bx2, by1, bw, bh, 'FD');
+  doc.setFontSize(7.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text(`DET. 02 — POSTO DE CONTROLE (${pumpRes.controlStation.tag})`, bx2 + 2, by1 + 5);
+
+  doc.setDrawColor(220, 38, 38);
+  doc.setLineWidth(1.2);
+  doc.line(bx2 + 30, by1 + 50, bx2 + 30, by1 + 11);
+  doc.setLineWidth(0.5);
+  // Butterfly valve
+  doc.setFillColor(217, 119, 6);
+  doc.rect(bx2 + 25, by1 + 38, 10, 4, 'FD');
+  // VGA body
+  doc.setFillColor(220, 38, 38);
+  doc.rect(bx2 + 24, by1 + 25, 12, 9, 'FD');
+  doc.setFontSize(5.5);
+  doc.setTextColor(255, 255, 255);
+  doc.text('VGA', bx2 + 30, by1 + 30.5, { align: 'center' });
+  // Retard chamber + drain
+  doc.setDrawColor(37, 99, 235);
+  doc.line(bx2 + 36, by1 + 29, bx2 + 54, by1 + 29);
+  doc.setFillColor(148, 163, 184);
+  doc.rect(bx2 + 54, by1 + 24, 9, 10, 'FD');
+  doc.setTextColor(15, 23, 42);
+  doc.text('Câm.', bx2 + 58.5, by1 + 29.5, { align: 'center' });
+  doc.line(bx2 + 30, by1 + 18, bx2 + 48, by1 + 18);
+  doc.text('Chave Fluxo + MMSU', bx2 + 50, by1 + 19);
+  doc.text('Gongo / Pressostato', bx2 + 40, by1 + 41);
+  doc.text(`DN${pumpRes.controlStation.nominalDiameterMm} · Leq=${pumpRes.controlStation.equivalentLengthM} m`, bx2 + 40, by1 + 47);
+  doc.text(`ΔP VGA = ${pumpRes.controlStation.headLossMca.toFixed(2)} mca`, bx2 + 40, by1 + 52);
+  doc.text('Dreno Principal 2" (DN50)', bx2 + 2, by1 + 55.5);
+
+  // Bottom-left: Recessed Hydrant Cabinet
+  const by2 = startY + 64;
+  doc.setDrawColor(100, 116, 139);
+  doc.setFillColor(248, 250, 252);
+  doc.rect(bx1, by2, bw, 52, 'FD');
+  doc.setFontSize(7.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text('DET. 03 — ABRIGO DE HIDRANTE (EMBUTIR)', bx1 + 2, by2 + 5);
+  doc.setDrawColor(185, 28, 28);
+  doc.setFillColor(254, 226, 226);
+  doc.rect(bx1 + 10, by2 + 12, 26, 30, 'FD');
+  // Hose coils
+  doc.setDrawColor(185, 28, 28);
+  doc.circle(bx1 + 18, by2 + 31, 5.5);
+  doc.circle(bx1 + 28, by2 + 31, 5.5);
+  // Angular valve 45°
+  doc.setFillColor(217, 119, 6);
+  doc.circle(bx1 + 17, by2 + 18, 2.5, 'F');
+  // Nozzle
+  doc.setDrawColor(15, 23, 42);
+  doc.line(bx1 + 27, by2 + 16, bx1 + 32, by2 + 21);
+  doc.setFontSize(6);
+  doc.setTextColor(30, 41, 59);
+  doc.text('• Abrigo 60×90×25 cm (chapa #18)', bx1 + 40, by2 + 16);
+  doc.text('• Válv. angular 45° Ø2.1/2" (Leq 11,05 m)', bx1 + 40, by2 + 22);
+  doc.text('• 2×15 m mangueira tipo 2 + Storz', bx1 + 40, by2 + 28);
+  doc.text('• Esguicho regulável / cônico + chave', bx1 + 40, by2 + 34);
+  doc.text('• Eixo registro: h = 1,20 m (NBR 13714)', bx1 + 40, by2 + 40);
+  doc.text('• Porta vidro c/ "INCÊNDIO" fotolum.', bx1 + 40, by2 + 46);
+
+  // Bottom-right: Extinguisher + Pipe Hanger (2.00 m max)
+  doc.setDrawColor(100, 116, 139);
+  doc.setFillColor(248, 250, 252);
+  doc.rect(bx2, by2, bw, 52, 'FD');
+  doc.setFontSize(7.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text('DET. 04 — EXTINTOR E SUSTENTAÇÃO (2,00 m)', bx2 + 2, by2 + 5);
+  // Extinguisher body
+  doc.setFillColor(220, 38, 38);
+  doc.roundedRect(bx2 + 12, by2 + 18, 9, 20, 2, 2, 'F');
+  doc.setFillColor(15, 23, 42);
+  doc.rect(bx2 + 14.5, by2 + 14, 4, 4, 'F');
+  // Floor line & height dimension
+  doc.setDrawColor(71, 85, 105);
+  doc.line(bx2 + 6, by2 + 45, bx2 + 32, by2 + 45);
+  doc.setLineWidth(0.25);
+  doc.line(bx2 + 26, by2 + 14, bx2 + 26, by2 + 45);
+  doc.setFontSize(5.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text('h≤1,60m', bx2 + 27.5, by2 + 31);
+  // Pipe hanger sketch
+  doc.setFillColor(148, 163, 184);
+  doc.rect(bx2 + 46, by2 + 12, 34, 4, 'F'); // slab
+  doc.setDrawColor(15, 23, 42);
+  doc.line(bx2 + 54, by2 + 16, bx2 + 54, by2 + 29);
+  doc.line(bx2 + 72, by2 + 16, bx2 + 72, by2 + 29);
+  doc.setDrawColor(220, 38, 38);
+  doc.setLineWidth(1.6);
+  doc.line(bx2 + 46, by2 + 30, bx2 + 80, by2 + 30);
+  doc.setLineWidth(0.25);
+  doc.setTextColor(30, 41, 59);
+  doc.text('Espaç. máx. 2,00 m', bx2 + 50, by2 + 38);
+  doc.text('Braçadeira + vergalhão galv.', bx2 + 46, by2 + 43);
+  doc.text('2 demãos epóxi vermelho', bx2 + 46, by2 + 47.5);
+}
+
+/**
+ * Generates the comprehensive Executive Memorial PDF modeled directly on the attached
+ * Brazilian engineering standards & real memorials (LDR-SPA-PIMD-001-R01, RNR-ITP-INC-MD-R00,
+ * RNR-SBA-011, and Memorial Descritivo CBMERJ 2016).
+ */
+export function generateExecutiveMemorialPdf(project: SygmaProjectModel): void {
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const dateStr = new Date().toLocaleDateString('pt-BR');
+  const timeStr = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const h = project.hydraulicResults;
+  const boq = generateProjectBoq(project);
+  const pumpRes = calculateCompletePumpRoom(project);
+  const hCfg = project.hydrantConfig ?? DEFAULT_HYDRANT_CONFIG;
+  const csCfg = project.controlStation ?? DEFAULT_CONTROL_STATION;
+  const prCfg = project.pumpRoom ?? DEFAULT_PUMP_ROOM;
+  const crit = BRAZILIAN_HYDRANT_CRITERIA[hCfg.riskClass];
+  const orthoCheck = countNonOrthogonalPipes(project.nodes, project.pipes);
+
+  const money = (v: number) =>
+    `${boq.currency === 'BRL' ? 'R$' : boq.currency} ${v.toLocaleString('pt-BR', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
+
+  const header = (title: string) => {
+    doc.setFillColor(15, 23, 42);
+    doc.rect(0, 0, 210, 15, 'F');
+    doc.setFillColor(220, 38, 38);
+    doc.rect(0, 15, 210, 1.2, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(8.2);
+    doc.text('MEMORIAL DESCRITIVO EXECUTIVO — PROTEÇÃO CONTRA INCÊNDIO', 14, 9.8);
+    doc.setTextColor(203, 213, 225);
+    doc.text(`${project.metadata.code} · Rev.${project.metadata.revision} · ${title}`, 196, 9.8, { align: 'right' });
+  };
+
+  // ================= PAGE 1: EXECUTIVE COVER =================
+  doc.setFillColor(11, 15, 23);
+  doc.rect(0, 0, 210, 297, 'F');
+  doc.setFillColor(220, 38, 38);
+  doc.rect(0, 0, 210, 4.5, 'F');
+
+  doc.setTextColor(248, 113, 113);
+  doc.setFontSize(10);
+  doc.text('PROJETO EXECUTIVO DE PROTEÇÃO E COMBATE A INCÊNDIO', 18, 36);
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(22);
+  const titleLines = doc.splitTextToSize(project.metadata.name || 'Edificação Comercial / Industrial', 174);
+  doc.text(titleLines, 18, 52);
+
+  doc.setFontSize(12);
+  doc.setTextColor(203, 213, 225);
+  doc.text('MEMORIAL DESCRITIVO, ESPECIFICAÇÕES TÉCNICAS E MEMÓRIA DE CÁLCULO', 18, 54 + titleLines.length * 9 + 4);
+  doc.setFontSize(9.5);
+  doc.setTextColor(148, 163, 184);
+  doc.text('Sprinklers · Hidrantes · Posto de Controle (VGA) · Casa de Bombas (2 Motores + Jockey) · Detalhes Típicos', 18, 66 + titleLines.length * 9);
+
+  // Project box
+  const metaY = 98;
+  doc.setFillColor(15, 22, 35);
+  doc.setDrawColor(51, 65, 85);
+  doc.roundedRect(18, metaY, 174, 58, 2, 2, 'FD');
+  const rows: Array<[string, string]> = [
+    ['Cliente / Obra', `${project.metadata.client || '—'} · ${project.metadata.location || '—'}`],
+    ['Código / Revisão', `${project.metadata.code} · Rev. ${project.metadata.revision} (${dateStr} ${timeStr})`],
+    ['Responsável Técnico', `${project.metadata.engineerName || 'Prof. Sérgio Araújo'}${project.metadata.engineerLicense ? ` — ${project.metadata.engineerLicense}` : ''}`],
+    ['Empresa / Plataforma', `${project.metadata.company || 'SYGMA AIS'} · SYGMA SprinkCAD AI Pro 2027`],
+    ['Normas Principais', 'ABNT NBR 10897 · NBR 13714 · NBR 12693 · NBR 17240 · COSCIP-RJ · NFPA 13/20'],
+    ['Moeda / Câmbio', boq.currency === 'BRL' ? `BRL (R$) · 1 EUR = ${boq.fxRateApplied.toFixed(4)} BRL (${boq.fxRateSource})` : `${boq.currency} (taxa 1 EUR = ${boq.fxRateApplied.toFixed(4)})`],
+  ];
+  rows.forEach(([k, v], i) => {
+    doc.setFontSize(7.5);
+    doc.setTextColor(148, 163, 184);
+    doc.text(k.toUpperCase(), 24, metaY + 10 + i * 8.2);
+    doc.setFontSize(8.8);
+    doc.setTextColor(241, 245, 249);
+    doc.text(doc.splitTextToSize(v, 118), 68, metaY + 10 + i * 8.2);
+  });
+
+  // Combined KPIs on cover
+  const kpiY = 170;
+  const kpis: Array<[string, string, string]> = [
+    ['VAZÃO COMBINADA (SPK + HID)', `${pumpRes.combinedFlowLmin.toFixed(0)} L/min`, `${pumpRes.combinedFlowM3h.toFixed(1)} m³/h`],
+    ['HMT TOTAL DA CASA DE BOMBAS', `${pumpRes.combinedRequiredHmtMca.toFixed(1)} mca`, `${pumpRes.combinedRequiredBar.toFixed(2)} bar (incl. VGA)`],
+    ['BOMBAS PRINCIPAIS (2 UN) + JOCKEY', `${pumpRes.recommendedMotorHp} HP (×2)`, `Jockey ${pumpRes.jockeyFlowLmin} L/min @ ${pumpRes.jockeyHeadMca.toFixed(0)} mca`],
+    ['ORÇAMENTO ESTIMADO', money(boq.totalEstimate), `RTI combinada: ${pumpRes.totalCombinedReserveM3.toFixed(1)} m³`],
+  ];
+  kpis.forEach(([lbl, val, sub], idx) => {
+    const cx = 18 + (idx % 2) * 89;
+    const cy = kpiY + Math.floor(idx / 2) * 28;
+    doc.setFillColor(15, 22, 35);
+    doc.setDrawColor(51, 65, 85);
+    doc.roundedRect(cx, cy, 85, 23, 1.5, 1.5, 'FD');
+    doc.setFontSize(6.5);
+    doc.setTextColor(148, 163, 184);
+    doc.text(lbl, cx + 4.5, cy + 6.5);
+    doc.setFontSize(11.5);
+    doc.setTextColor(248, 113, 113);
+    doc.text(val, cx + 4.5, cy + 14.5);
+    doc.setFontSize(7);
+    doc.setTextColor(203, 213, 225);
+    doc.text(sub, cx + 4.5, cy + 19.5);
+  });
+
+  // Table of Contents
+  doc.setFontSize(9.5);
+  doc.setTextColor(255, 255, 255);
+  doc.text('SUMÁRIO EXECUTIVO', 18, 236);
+  doc.setFontSize(8);
+  doc.setTextColor(148, 163, 184);
+  [
+    '1. Relação de Pranchas, Áreas Protegidas e Normas Adotadas',
+    '2. Memorial Descritivo (Sprinklers, Hidrantes, Extintores, Detecção, Iluminação e CMI)',
+    '3. Folha de Cálculo Hidráulico de Sprinklers (Padrão Clássico Brasileiro)',
+    '4. Memória de Cálculo de Hidrantes (NBR 13714 / COSCIP-RJ / SPM)',
+    '5. Posto de Controle (VGA), Casa de Bombas (2 Motores + Jockey) e Cálculo Final Combinado',
+    '6. Minuta de Laudo de Exigências, Extintores e Desenhos Típicos de Instalação',
+    '7. Orçamento Estimado (BOQ) em Moeda Selecionada com Câmbio do Dia',
+  ].forEach((t, i) => doc.text(t, 18, 243 + i * 5.2));
+
+  // ================= PAGE 2: DRAWINGS, STANDARDS & DESCRIPTIVE MEMORIAL =================
+  doc.addPage();
+  header('Pranchas, Normas & Memorial');
+  let y = 24;
+  doc.setFontSize(11.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text('1. Relação de Pranchas e Normas Adotadas', 14, y);
+  y += 3.5;
+  autoTable(doc, {
+    startY: y,
+    head: [['Prancha', 'Conteúdo / Disciplina', 'Escala']],
+    body: [
+      ...project.floors.map((f, i) => [`INC-${String(i + 1).padStart(2, '0')}`, `Rede de Sprinklers (ortogonal 90°) — ${f.code} (${f.name}, z=${f.elevation.toFixed(2)} m)`, '1:100']),
+      [`INC-${String(project.floors.length + 1).padStart(2, '0')}`, 'Rede de Hidrantes, Extintores e Abrigos — Plantas Baixas', '1:100'],
+      [`INC-${String(project.floors.length + 2).padStart(2, '0')}`, 'Detecção, Alarme, Iluminação e Sinalização de Emergência', '1:100'],
+      [`INC-${String(project.floors.length + 3).padStart(2, '0')}`, 'Detalhes Típicos: Casa de Bombas (CMI), VGA, Abrigo e Extintores', 'S/ESC'],
+    ],
+    styles: { fontSize: 7.5 },
+    headStyles: { fillColor: [15, 23, 42] },
+  });
+  y = getLastTableY(doc) + 5;
+
+  doc.setFontSize(8);
+  doc.setTextColor(30, 41, 59);
+  const stdLines = doc.splitTextToSize(
+    'Normas Adotadas: COSCIP-RJ / CBMERJ; ABNT NBR 10897 (Chuveiros Automáticos); ABNT NBR 13714 (Hidrantes e Mangotinhos); ABNT NBR 12693 (Extintores de Incêndio); ABNT NBR 17240 (Detecção e Alarme); ABNT NBR 10898 (Iluminação de Emergência); ABNT NBR 13434-2 (Sinalização de Segurança Fotoluminescente); ABNT NBR 5667; NFPA 13 (Sprinkler Systems) e NFPA 20 (Fire Pumps).',
+    182
+  );
+  doc.text(stdLines, 14, y);
+  y += stdLines.length * 4 + 5;
+
+  doc.setFontSize(11.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text('2. Memorial Descritivo e Especificações Técnicas', 14, y);
+  y += 4;
+
+  const memorialSections: Array<[string, string]> = [
+    [
+      '2.1 Sistema de Sprinklers (NBR 10897 / NFPA 13)',
+      `Rede do tipo ${project.metadata.systemType === 'DRY' ? 'tubo seco' : 'tubo molhado'}, traçada estritamente em ângulos retos de 90° (verificação: ${orthoCheck.count} trechos inclinados). Tubulações em aço carbono DIN 2440 / SCH40 com costura, rosqueadas BSP até 2" e soldadas/ranhuradas acima de 2". Conexões em ferro maleável classe 150 lb (padrão Tupy) até 2" e aço carbono ASTM A234 acima de 2". Sustentação com braçadeiras e vergalhões galvanizados a cada conexão e no máximo a cada 2,00 m. Pintura com fundo anticorrosivo (zarcão) e duas demãos de esmalte epóxi vermelho incêndio. Teste hidrostático: 14 kgf/cm² por 2 horas contínuas sem vazamentos.`,
+    ],
+    [
+      '2.2 Sistema de Hidrantes (NBR 13714 / COSCIP-RJ)',
+      `Enquadramento: ${crit.label} (${crit.reference}). ${pumpRes.hydrants.hydrantCount} hidrante(s) distribuído(s), cálculo considerando ${hCfg.simultaneousCount} hidrante(s) mais desfavorável(is) simultâneo(s) com ${hCfg.flowPerHydrantLmin} L/min cada (${pumpRes.hydrants.totalFlowLmin} L/min total). Abrigos comerciais de embutir ${crit.cabinetDimensions}, válvula globo angular 45° Ø2.1/2" (Leq = 11,05 m), 2 lances de 15 m de mangueira tipo 2 Ø${hCfg.hoseDiameterMm} mm com uniões Storz, chave dupla e esguicho ${hCfg.nozzleType.toLowerCase()} Ø${hCfg.nozzleDiameterMm} mm. Teste hidrostático: ${crit.hydroTestKgfCm2} kgf/cm² por 2 horas contínuas.`,
+    ],
+    [
+      '2.3 Extintores Portáteis (NBR 12693)',
+      'Extintores PQS ABC 6 kg (3A:20B:C) e CO₂ 6 kg (5B:C) para áreas elétricas e CMI, com selo INMETRO, fixados em suporte de parede com parte superior no máximo a 1,60 m do piso acabado e sinalização fotoluminescente conforme NBR 13434-2. Caminhamento máximo de 15,00 m e cobertura de 100 m² por unidade extintora (risco médio).',
+    ],
+    [
+      '2.4 Detecção e Alarme de Incêndio (NBR 17240)',
+      'Central de alarme microprocessada supervisionada (mín. 4 laços classe B / endereçável), baterias seladas 24 VCC com autonomia mínima de 24 h em supervisão e 1 h em alarme, detectores ópticos de fumaça / termovelocimétricos, acionadores manuais tipo "quebre o vidro" a ≤ 1,60 m, avisadores sonoros e estroboscópicos a 2,10 m e chave de fluxo tipo palheta com módulo MMSU.',
+    ],
+    [
+      '2.5 Iluminação e Sinalização de Emergência (NBR 10898 / NBR 13434-2)',
+      'Luminárias autônomas LED (3 lux em piso plano, 5 lux em escadas/obstáculos, autonomia mínima de 2 horas) e placas em PVC rígido fotoluminescente 2 mm de alta intensidade luminosa (8 horas sem luz).',
+    ],
+    [
+      '2.6 Casa de Máquinas de Incêndio (CMI)',
+      `Sala exclusiva em alvenaria de 15 cm (${prCfg.roomWidthM.toFixed(1)} × ${prCfg.roomLengthM.toFixed(1)} × ${prCfg.roomHeightM.toFixed(1)} m), pintura PVA branca, piso antiderrapante, porta corta-fogo PCF P-90 (mín. 0,60 × 1,80 m) abrindo para fora com placa "CASA DE MÁQUINAS DE INCÊNDIO", ralo de piso 10 × 10 cm, iluminação de emergência e extintor CO₂ 4 kg/6 kg.`,
+    ],
+  ];
+  for (const [sub, body] of memorialSections) {
+    if (y > 258) { doc.addPage(); header('Memorial Descritivo'); y = 24; }
+    doc.setFontSize(8.8);
+    doc.setTextColor(15, 23, 42);
+    doc.text(sub, 14, y);
+    y += 3.8;
+    doc.setFontSize(7.6);
+    doc.setTextColor(51, 65, 85);
+    const lines = doc.splitTextToSize(body, 182);
+    doc.text(lines, 14, y);
+    y += lines.length * 3.55 + 3.5;
+  }
+
+  // ================= PAGE 3: SPRINKLER CALCULATION SHEET (BRAZILIAN STYLE) =================
+  doc.addPage();
+  header('Cálculo Hidráulico — Sprinklers');
+  y = 24;
+  doc.setFontSize(11.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text('3. Folha de Cálculo Hidráulico de Sprinklers (Padrão RNR-SBA-011 / NBR 10897)', 14, y);
+  y += 4;
+  const maxZone = project.zones[0];
+  autoTable(doc, {
+    startY: y,
+    head: [['Norma', 'Densidade', 'Área Operação', 'Temp. Bicos', 'Sistema', 'Vazão SPK', 'Pressão Mín. Fonte']],
+    body: [[
+      project.metadata.standard,
+      maxZone ? `${maxZone.designDensityMmMin.toFixed(1)} mm/min` : '8,1 mm/min',
+      maxZone ? `${maxZone.designAreaM2.toFixed(0)} m²` : '139 m²',
+      '68°C',
+      project.metadata.systemType === 'DRY' ? 'Seco' : 'Molhado',
+      h ? `${h.sprinklerDemandLmin.toFixed(1)} L/min` : `${pumpRes.sprinklerFlowLmin.toFixed(1)} L/min`,
+      h ? `${(h.sourcePressureRequiredBar * 100).toFixed(1)} kPa (${barToMeterH2O(h.sourcePressureRequiredBar).toFixed(1)} mca)` : `${pumpRes.sprinklerHeadMca.toFixed(1)} mca`,
+    ]],
+    styles: { fontSize: 7.2 },
+    headStyles: { fillColor: [30, 58, 138] },
+  });
+  y = getLastTableY(doc) + 5;
+
+  const spkRows = h
+    ? Object.values(h.pipeResults).slice(0, 42).map((p) => {
+        const unitKpaM = p.frictionLossPerMeterBar * 100;
+        const totalKpa = p.frictionLossBar * 100;
+        const pJusKpa = p.pressureOutBar * 100;
+        const pMonKpa = p.pressureInBar * 100;
+        const pEstKpa = Math.max(0, pMonKpa - pJusKpa - totalKpa);
+        return [
+          p.tag,
+          String(p.internalDiameterMm.toFixed(0)),
+          p.flowLmin.toFixed(1),
+          p.velocityMs.toFixed(2),
+          p.lengthM.toFixed(2),
+          p.equivalentLengthM.toFixed(2),
+          (p.lengthM + p.equivalentLengthM).toFixed(2),
+          unitKpaM.toFixed(2),
+          totalKpa.toFixed(2),
+          pEstKpa.toFixed(1),
+          pJusKpa.toFixed(1),
+          pMonKpa.toFixed(1),
+        ];
+      })
+    : [['—', '—', '—', '—', '—', '—', '—', '—', '—', '—', '—', 'Execute "Calcular" para popular trechos']];
+
+  autoTable(doc, {
+    startY: y,
+    head: [['Trecho', 'Ø int mm', 'Q L/min', 'v m/s', 'Real m', 'Eq. m', 'Total m', 'kPa/m', 'ΔP kPa', 'P.Est kPa', 'P.Jus kPa', 'P.Mon kPa']],
+    body: spkRows,
+    styles: { fontSize: 6.4, cellPadding: 1.4 },
+    headStyles: { fillColor: [15, 23, 42] },
+  });
+
+  // ================= PAGE 4: HYDRANTS + VGA + PUMP ROOM + COMBINED =================
+  doc.addPage();
+  header('Hidrantes, VGA & Casa de Bombas');
+  y = 24;
+  doc.setFontSize(11.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text('4. Memória de Cálculo de Hidrantes (Padrão SPM / CBMERJ)', 14, y);
+  y += 3.5;
+  const hc = pumpRes.hydrants;
+  autoTable(doc, {
+    startY: y,
+    head: [['Parâmetro do Hidrante Mais Desfavorável', 'Valor', 'Parâmetro de Rede e Reserva', 'Valor']],
+    body: [
+      ['Classificação de Risco', hc.riskLabel, 'Simultaneidade Adotada', `${hc.simultaneousCount} hidrante(s)`],
+      ['Vazão por Hidrante (Q1)', `${hc.flowPerHydrantLmin.toFixed(0)} L/min`, 'Vazão Total Hidrantes', `${hc.totalFlowLmin.toFixed(0)} L/min (${hc.totalFlowM3h.toFixed(1)} m³/h)`],
+      ['Mangueira (C=140)', `${hCfg.hoseLengthM} m · Ø${hCfg.hoseDiameterMm} mm`, 'Perda na Mangueira (hp)', `${hc.hoseLossMca.toFixed(2)} mca`],
+      ['Esguicho / Requinte', `${hCfg.nozzleType} · Ø${hCfg.nozzleDiameterMm} mm`, 'Fator K / Perda Esguicho', `k=${hc.nozzleKFactor.toFixed(2)} · hp=${hc.nozzleLossMca.toFixed(2)} mca`],
+      ['Pressão na Ponta do Esguicho', `${hc.nozzleTipPressureMca.toFixed(2)} mca`, 'Veloc. Jato / Alcance 45°', `${hc.nozzleJetVelocityMs.toFixed(1)} m/s · ${hc.nozzleReachTheoreticalM.toFixed(1)} m`],
+      ['Válv. Angular 45° (Ø65 mm)', `Leq = ${hc.angularValveEqLengthM.toFixed(2)} m`, 'Pressão no Registro (P_reg)', `${hc.pressureAtValveMca.toFixed(2)} mca`],
+      ['Perda Ramal + Desnível', `${hc.branchLossMca.toFixed(2)} + ${hc.elevationLossMca.toFixed(2)} mca`, 'HMT Req. Hidrantes / RTI', `${hc.totalRequiredHeadMca.toFixed(2)} mca (${hc.totalRequiredBar.toFixed(2)} bar) · ${hc.minimumReserveM3.toFixed(1)} m³`],
+    ],
+    styles: { fontSize: 6.9 },
+    headStyles: { fillColor: [153, 27, 27] },
+  });
+  y = getLastTableY(doc) + 5;
+
+  doc.setFontSize(11.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text('5. Posto de Controle (VGA), Casa de Bombas e Cálculo Final Combinado', 14, y);
+  y += 3.5;
+  autoTable(doc, {
+    startY: y,
+    head: [['Etapa / Sistema', 'Vazão (L/min)', 'Vazão (m³/h)', 'Pressão / Perda (mca)', 'Pressão (bar)', 'RTI (m³)']],
+    body: [
+      ['Sprinklers (rede até VGA)', pumpRes.sprinklerFlowLmin.toFixed(0), (pumpRes.sprinklerFlowLmin * 0.06).toFixed(1), pumpRes.sprinklerHeadMca.toFixed(2), (pumpRes.sprinklerHeadMca * 0.0980665).toFixed(2), pumpRes.sprinklerReserveM3.toFixed(1)],
+      [`Posto de Controle (${csCfg.tag} DN${csCfg.nominalDiameterMm})`, pumpRes.sprinklerFlowLmin.toFixed(0), (pumpRes.sprinklerFlowLmin * 0.06).toFixed(1), `+${pumpRes.controlStation.headLossMca.toFixed(2)} (Leq ${pumpRes.controlStation.equivalentLengthM} m)`, `+${pumpRes.controlStation.headLossBar.toFixed(3)}`, '—'],
+      ['Sprinklers + VGA', pumpRes.sprinklerFlowLmin.toFixed(0), (pumpRes.sprinklerFlowLmin * 0.06).toFixed(1), pumpRes.sprinklerHeadWithVgaMca.toFixed(2), (pumpRes.sprinklerHeadWithVgaMca * 0.0980665).toFixed(2), pumpRes.sprinklerReserveM3.toFixed(1)],
+      ['Hidrantes (NBR 13714 / COSCIP)', hc.totalFlowLmin.toFixed(0), hc.totalFlowM3h.toFixed(1), hc.totalRequiredHeadMca.toFixed(2), hc.totalRequiredBar.toFixed(2), pumpRes.hydrantReserveM3.toFixed(1)],
+      ['Perdas CMI (Sucção + Recalque)', pumpRes.combinedFlowLmin.toFixed(0), pumpRes.combinedFlowM3h.toFixed(1), `+${(pumpRes.suctionLossMca + pumpRes.suctionStaticLiftMca + pumpRes.dischargeLossMca).toFixed(2)}`, `+${((pumpRes.suctionLossMca + pumpRes.suctionStaticLiftMca + pumpRes.dischargeLossMca) * 0.0980665).toFixed(2)}`, '—'],
+      ['FINAL COMBINADO (BOMBAS)', pumpRes.combinedFlowLmin.toFixed(0), pumpRes.combinedFlowM3h.toFixed(1), pumpRes.combinedRequiredHmtMca.toFixed(2), pumpRes.combinedRequiredBar.toFixed(2), pumpRes.totalCombinedReserveM3.toFixed(1)],
+    ],
+    styles: { fontSize: 6.9 },
+    headStyles: { fillColor: [30, 58, 138] },
+  });
+  y = getLastTableY(doc) + 4.5;
+
+  // Dual pump + generator + jockey summary table
+  autoTable(doc, {
+    startY: y,
+    head: [['Equipamento da Casa de Bombas', 'Dimensionamento / Especificação', 'Pressostatos / Acionamento']],
+    body: [
+      ['Bomba Principal 01', `${pumpRes.pump1Label} · ${pumpRes.motorPowerCv.toFixed(1)} CV / ${pumpRes.motorPowerHp.toFixed(1)} HP (${pumpRes.motorPowerKw.toFixed(1)} kW) → Comercial ${pumpRes.recommendedMotorHp} HP`, `Liga em ${pumpRes.setpointsBar.main1Start.toFixed(2)} bar`],
+      ['Bomba Principal 02 (Reserva)', `${pumpRes.pump2Label} · 100% backup · Comercial ${pumpRes.recommendedMotorHp} HP`, `Liga em ${pumpRes.setpointsBar.backup2Start.toFixed(2)} bar`],
+      ['Bomba Jockey (Pressurização)', `${pumpRes.jockeyFlowLmin} L/min @ ${pumpRes.jockeyHeadMca.toFixed(1)} mca · ${pumpRes.jockeyPowerCv.toFixed(2)} CV (${pumpRes.jockeyPowerHp.toFixed(2)} HP)`, `Liga ${pumpRes.setpointsBar.jockeyStart.toFixed(2)} / Desl. ${pumpRes.setpointsBar.jockeyStop.toFixed(2)} bar`],
+      ['Grupo Gerador de Emergência', pumpRes.generatorRequired ? `Necessário: ${pumpRes.generatorRecommendedKva} kVA (Regime ${pumpRes.generatorRunningKva.toFixed(0)} kVA · Pico ${pumpRes.generatorPeakKva.toFixed(0)} kVA)` : 'Não exigido (Bomba reserva acionada a Diesel ou rede dupla)', pumpRes.generatorRequired ? 'QTA automático < 10 s' : '—'],
+    ],
+    styles: { fontSize: 6.8 },
+    headStyles: { fillColor: [15, 23, 42] },
+  });
+  y = getLastTableY(doc) + 4.5;
+
+  autoTable(doc, {
+    startY: y,
+    head: [['Componente da Casa de Bombas (CMI)', 'Especificação', 'Qtd', 'Nota Técnica']],
+    body: pumpRes.components.slice(0, 14).map((c) => [c.item, c.spec, String(c.qty), c.note]),
+    styles: { fontSize: 6.3, cellPadding: 1.3 },
+    headStyles: { fillColor: [30, 58, 138] },
+  });
+
+  // ================= PAGE 5: INSTALLATION DETAILS + LAUDO DRAFT + EXTINGUISHERS =================
+  doc.addPage();
+  header('Detalhes Típicos & Laudo CBMERJ');
+  y = 22;
+  doc.setFontSize(11.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text('6. Desenhos Típicos de Instalação (Padrão Projetos Anexos)', 14, y);
+  y += 3;
+  drawExecutiveInstallationDetails(doc, y, pumpRes);
+  y += 123;
+
+  doc.setFontSize(10.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text('6.1 Minuta de Laudo de Exigências e Tabela de Extintores por Pavimento', 14, y);
+  y += 3.5;
+  const extRows = project.floors.map((f) => {
+    const fArea = project.zones.filter((z) => z.floorId === f.id).reduce((s, z) => s + z.areaM2, 0) || 200;
+    const pqsCount = Math.max(2, Math.ceil(fArea / 150));
+    const co2Count = Math.max(1, Math.ceil(fArea / 400));
+    return [f.code, f.name, `${fArea.toFixed(0)} m²`, `${pqsCount} un (6 kg)`, `${co2Count} un (6 kg)`, `${(project.hydrants ?? []).filter((hy) => hy.floorId === f.id).length} un`];
+  });
+  autoTable(doc, {
+    startY: y,
+    head: [['Piso', 'Pavimento', 'Área', 'PQS ABC', 'CO₂', 'Hidrantes']],
+    body: extRows,
+    styles: { fontSize: 7.2 },
+    headStyles: { fillColor: [15, 23, 42] },
+  });
+  y = getLastTableY(doc) + 5;
+
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(203, 213, 225);
+  doc.roundedRect(14, y, 182, 34, 1.5, 1.5, 'FD');
+  doc.setFontSize(8);
+  doc.setTextColor(15, 23, 42);
+  doc.text('MINUTA DE LAUDO DE EXIGÊNCIAS (REFERÊNCIA COSCIP-RJ / CBMERJ)', 18, y + 6);
+  doc.setFontSize(7.1);
+  doc.setTextColor(51, 65, 85);
+  const laudoText = doc.splitTextToSize(
+    `Obra: ${project.metadata.name} · Cliente: ${project.metadata.client || '—'}. Sistemas exigidos e dimensionados: (1) Rede de Sprinklers NBR 10897 (${project.sprinklers.length} bicos, ${pumpRes.sprinklerFlowLmin.toFixed(0)} L/min); (2) Canalização Preventiva / Hidrantes NBR 13714 (${hc.hydrantCount} ponto(s), ${hc.totalFlowLmin.toFixed(0)} L/min); (3) Casa de Bombas com 2 bombas principais de ${pumpRes.recommendedMotorHp} HP e bomba Jockey (${pumpRes.jockeyFlowLmin} L/min); (4) RTI combinada mínima de ${pumpRes.totalCombinedReserveM3.toFixed(1)} m³; (5) Extintores, Alarme NBR 17240, Iluminação NBR 10898 e Sinalização NBR 13434-2. Este texto é minuta técnica de referência e não substitui protocolo oficial.`,
+    174
+  );
+  doc.text(laudoText, 18, y + 12);
+
+  // ================= PAGE 6: BOQ IN EUR / BRL WITH LIVE FX RATE =================
+  doc.addPage();
+  header(`Orçamento Estimado (${boq.currency})`);
+  y = 24;
+  doc.setFontSize(11.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text(`7. Lista de Materiais e Orçamento Executivo (BOQ — ${boq.currency})`, 14, y);
+  y += 4;
+  doc.setFontSize(7.8);
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    `Câmbio aplicado: 1 EUR = ${boq.fxRateApplied.toFixed(4)} ${boq.currency}  ·  Fonte: ${boq.fxRateSource}  ·  Ref.: ${boq.priceDate}`,
+    14,
+    y
+  );
+  y += 4;
+  autoTable(doc, {
+    startY: y,
+    head: [['Categoria', 'Código', 'Descrição', 'Qtd Total', 'Un', `P. Unit. (${boq.currency})`, `Subtotal (${boq.currency})`]],
+    body: boq.items.map((it) => [
+      it.category,
+      it.code,
+      it.description,
+      String(it.quantityTotal),
+      it.unit,
+      it.unitPrice.toFixed(2),
+      it.subtotal.toFixed(2),
+    ]),
+    styles: { fontSize: 6.8, cellPadding: 1.4 },
+    headStyles: { fillColor: [15, 23, 42] },
+  });
+  y = getLastTableY(doc) + 5;
+
+  if (y > 245) { doc.addPage(); header('Totais e Assinaturas'); y = 26; }
+  doc.setFillColor(15, 23, 42);
+  doc.roundedRect(14, y, 182, 22, 1.5, 1.5, 'F');
+  doc.setTextColor(203, 213, 225);
+  doc.setFontSize(8);
+  doc.text(`Materiais + Desperdício (${project.metadata.wasteFactorPct}%): ${money(boq.materialSubtotal)}   |   Mão de Obra (${project.metadata.laborCostPct}%): ${money(boq.laborEstimate)}`, 18, y + 8);
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(11);
+  doc.text(`VALOR TOTAL ESTIMADO: ${money(boq.totalEstimate)}`, 18, y + 16);
+  y += 32;
+
+  doc.setDrawColor(100, 116, 139);
+  doc.line(22, y, 92, y);
+  doc.line(118, y, 188, y);
+  doc.setFontSize(8);
+  doc.setTextColor(15, 23, 42);
+  doc.text(project.metadata.engineerName || 'Prof. Sérgio Araújo', 57, y + 5, { align: 'center' });
+  doc.text('Contratante / Aprovação', 153, y + 5, { align: 'center' });
+  doc.setFontSize(7);
+  doc.setTextColor(100, 116, 139);
+  doc.text(project.metadata.engineerLicense || 'Responsável Técnico', 57, y + 9, { align: 'center' });
+  doc.text(`${project.metadata.client || '—'} · ${dateStr}`, 153, y + 9, { align: 'center' });
+
+  addPdfFooters(doc, project, dateStr, true);
+  doc.save(`${project.metadata.code}_Memorial_Executivo_${boq.currency}.pdf`);
 }

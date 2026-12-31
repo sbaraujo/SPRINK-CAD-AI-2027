@@ -1,5 +1,6 @@
 import type { SygmaProjectModel } from '../types/projectModel';
 import { FITTING_UNIT_PRICE_EUR, getPipeSpec, PIPE_MATERIALS, SPRINKLER_CATALOG } from './catalog';
+import { calculateCompletePumpRoom, DEFAULT_CONTROL_STATION, DEFAULT_HYDRANT_CONFIG, DEFAULT_PUMP_ROOM } from './fireProtectionExtras';
 
 export interface BoqLineItem {
   category: 'TUBAGEM' | 'SPRINKLER' | 'ACESSORIO' | 'EQUIPAMENTO' | 'SUPORTE';
@@ -28,6 +29,8 @@ export interface BarCutPlan {
 
 export interface BoqReport {
   currency: string;
+  fxRateApplied: number;
+  fxRateSource: string;
   priceDate: string;
   items: BoqLineItem[];
   materialSubtotal: number;
@@ -107,7 +110,7 @@ export function packPipesInto6mBars(
   return plans.sort((a, b) => b.dn - a.dn);
 }
 
-const CURRENCY_RATE: Record<'EUR' | 'BRL' | 'USD', number> = {
+const DEFAULT_CURRENCY_RATE: Record<'EUR' | 'BRL' | 'USD', number> = {
   EUR: 1,
   BRL: 6.1,
   USD: 1.08,
@@ -115,7 +118,18 @@ const CURRENCY_RATE: Record<'EUR' | 'BRL' | 'USD', number> = {
 
 export function generateProjectBoq(project: SygmaProjectModel): BoqReport {
   const cur = project.metadata.currency;
-  const fx = CURRENCY_RATE[cur] ?? 1;
+  const fx =
+    cur === 'BRL' && project.metadata.eurToBrlRate && project.metadata.eurToBrlRate > 0
+      ? project.metadata.eurToBrlRate
+      : DEFAULT_CURRENCY_RATE[cur] ?? 1;
+  const fxRateSource =
+    cur === 'BRL'
+      ? project.metadata.fxRateSource
+        ? `${project.metadata.fxRateSource} (${project.metadata.fxRateDate ?? 'data n/d'})`
+        : 'Taxa de referência editável (clique Atualizar Câmbio)'
+      : cur === 'USD'
+      ? 'Taxa de referência USD'
+      : 'Moeda base EUR (1,00)';
   const wastePct = project.metadata.wasteFactorPct ?? 7;
   const laborPct = project.metadata.laborCostPct ?? 28;
   const floorName = (id: string) => project.floors.find((f) => f.id === id)?.code ?? id;
@@ -281,27 +295,150 @@ export function generateProjectBoq(project: SygmaProjectModel): BoqReport {
     });
   }
 
-  // Main equipment: Pump + Reservoir
-  const pumpUnit = (project.pump.driverType === 'DIESEL' ? 19500 : 12800) * fx;
+  // Main equipment: Pump Room (2 main pumps + Jockey + Generator) + Control Station (VGA) + Hydrants + Reservoir
+  const prSummary = calculateCompletePumpRoom(project);
+  const prCfg = project.pumpRoom ?? DEFAULT_PUMP_ROOM;
+  const csCfg = project.controlStation ?? DEFAULT_CONTROL_STATION;
+  const hCfg = project.hydrantConfig ?? DEFAULT_HYDRANT_CONFIG;
+  const hydrants = project.hydrants ?? [];
+
+  const pump1Eur = prCfg.mainPump1Driver === 'ELECTRIC_GENERATOR' ? 14200 : 12800;
+  const pump2Eur = prCfg.mainPump2Driver === 'DIESEL' ? 21500 : prCfg.mainPump2Driver === 'ELECTRIC_GENERATOR' ? 14200 : 12800;
+
   items.push({
     category: 'EQUIPAMENTO',
-    code: 'EQ-PUMP',
-    description: `Conjunto Bomba Incêndio ${project.pump.model} (${project.pump.ratedFlowLmin} L/min @ ${project.pump.ratedHeadM} m)`,
+    code: 'EQ-PUMP-01',
+    description: `Bomba Principal 01 — ${prSummary.pump1Label} (${prSummary.recommendedMotorHp} HP · ${prSummary.combinedFlowLmin.toFixed(0)} L/min @ ${prSummary.combinedRequiredHmtMca.toFixed(1)} mca)`,
     unit: 'cj',
     quantityNet: 1,
     wastePct: 0,
     quantityTotal: 1,
-    unitPrice: Number(pumpUnit.toFixed(2)),
-    subtotal: Number(pumpUnit.toFixed(2)),
-    origin: 'Referência indicativa (não cotação vinculativa)',
+    unitPrice: Number((pump1Eur * fx).toFixed(2)),
+    subtotal: Number((pump1Eur * fx).toFixed(2)),
+    origin: 'Referência indicativa Casa de Bombas',
+    floorBreakdown: {},
+  });
+  items.push({
+    category: 'EQUIPAMENTO',
+    code: 'EQ-PUMP-02',
+    description: `Bomba Principal 02 (Reserva) — ${prSummary.pump2Label} (${prSummary.recommendedMotorHp} HP)`,
+    unit: 'cj',
+    quantityNet: 1,
+    wastePct: 0,
+    quantityTotal: 1,
+    unitPrice: Number((pump2Eur * fx).toFixed(2)),
+    subtotal: Number((pump2Eur * fx).toFixed(2)),
+    origin: 'Referência indicativa Casa de Bombas',
+    floorBreakdown: {},
+  });
+  if (prCfg.jockeyEnabled) {
+    const jockeyEur = 2400;
+    items.push({
+      category: 'EQUIPAMENTO',
+      code: 'EQ-JOCKEY',
+      description: `Bomba Jockey de Pressurização (${prSummary.jockeyFlowLmin} L/min @ ${prSummary.jockeyHeadMca.toFixed(1)} mca)`,
+      unit: 'cj',
+      quantityNet: 1,
+      wastePct: 0,
+      quantityTotal: 1,
+      unitPrice: Number((jockeyEur * fx).toFixed(2)),
+      subtotal: Number((jockeyEur * fx).toFixed(2)),
+      origin: 'Referência indicativa NFPA 20 / NBR 13714',
+      floorBreakdown: {},
+    });
+  }
+  if (prSummary.generatorRequired) {
+    const genEur = Math.max(11500, prSummary.generatorRecommendedKva * 145);
+    items.push({
+      category: 'EQUIPAMENTO',
+      code: 'EQ-GEN',
+      description: `Grupo Gerador Diesel de Emergência (${prSummary.generatorRecommendedKva} kVA · QTA automático)`,
+      unit: 'cj',
+      quantityNet: 1,
+      wastePct: 0,
+      quantityTotal: 1,
+      unitPrice: Number((genEur * fx).toFixed(2)),
+      subtotal: Number((genEur * fx).toFixed(2)),
+      origin: 'Referência indicativa CMI',
+      floorBreakdown: {},
+    });
+  }
+  // Pump room barrilete / accessories package
+  const cmiAccEur = 3850 + (prCfg.hasFlowMeter ? 1450 : 0) + (prCfg.hasFireDoorPcf ? 950 : 0) + (prCfg.suctionType === 'NEGATIVE_LIFT' ? 680 : 0);
+  items.push({
+    category: 'EQUIPAMENTO',
+    code: 'EQ-CMI-ACC',
+    description: 'Conjunto Casa de Bombas (Quadros NFPA 20, Retenção, OS&Y, Juntas, Pressostatos, Manômetros, Escorva/PCF)',
+    unit: 'cj',
+    quantityNet: 1,
+    wastePct: 0,
+    quantityTotal: 1,
+    unitPrice: Number((cmiAccEur * fx).toFixed(2)),
+    subtotal: Number((cmiAccEur * fx).toFixed(2)),
+    origin: 'Estimativa paramétrica CMI',
     floorBreakdown: {},
   });
 
-  const tankUnit = Math.max(6500, project.reservoir.usableVolumeM3 * 220) * fx;
+  if (csCfg.enabled) {
+    const vgaEur = (csCfg.nominalDiameterMm >= 150 ? 3400 : 2550) + (csCfg.hasFlowSwitch ? 390 : 0) + (csCfg.hasButterflyValve ? 480 : 0);
+    items.push({
+      category: 'EQUIPAMENTO',
+      code: `EQ-VGA-${csCfg.nominalDiameterMm}`,
+      description: `Posto de Controle ${csCfg.tag} (${csCfg.type} DN${csCfg.nominalDiameterMm} c/ retenção, borboleta, chave de fluxo, dreno)`,
+      unit: 'cj',
+      quantityNet: 1,
+      wastePct: 0,
+      quantityTotal: 1,
+      unitPrice: Number((vgaEur * fx).toFixed(2)),
+      subtotal: Number((vgaEur * fx).toFixed(2)),
+      origin: 'Referência indicativa NBR 10897',
+      floorBreakdown: {},
+    });
+  }
+
+  if (hCfg.enabled && hydrants.length > 0) {
+    const regularHyd = hydrants.filter((h) => h.kind !== 'RECALQUE').length;
+    const recalqueHyd = hydrants.filter((h) => h.kind === 'RECALQUE').length;
+    if (regularHyd > 0) {
+      const hydEur = 520;
+      items.push({
+        category: 'EQUIPAMENTO',
+        code: 'EQ-HID-ABR',
+        description: `Abrigo de Hidrante completo (caixa, 2×15 m mang. Ø${hCfg.hoseDiameterMm} mm, Storz, esguicho, válv. angular 45°)`,
+        unit: 'cj',
+        quantityNet: regularHyd,
+        wastePct: 0,
+        quantityTotal: regularHyd,
+        unitPrice: Number((hydEur * fx).toFixed(2)),
+        subtotal: Number((regularHyd * hydEur * fx).toFixed(2)),
+        origin: 'Referência indicativa NBR 13714 / COSCIP-RJ',
+        floorBreakdown: {},
+      });
+    }
+    if (recalqueHyd > 0) {
+      const recEur = 410;
+      items.push({
+        category: 'EQUIPAMENTO',
+        code: 'EQ-HID-REC',
+        description: 'Hidrante de Recalque Ø63 mm (2.1/2") c/ Storz e caixa metálica 30×40×40 cm',
+        unit: 'cj',
+        quantityNet: recalqueHyd,
+        wastePct: 0,
+        quantityTotal: recalqueHyd,
+        unitPrice: Number((recEur * fx).toFixed(2)),
+        subtotal: Number((recalqueHyd * recEur * fx).toFixed(2)),
+        origin: 'Referência indicativa CBMERJ',
+        floorBreakdown: {},
+      });
+    }
+  }
+
+  const tankVolM3 = Math.max(project.reservoir.usableVolumeM3, prSummary.totalCombinedReserveM3);
+  const tankUnit = Math.max(6500, tankVolM3 * 220) * fx;
   items.push({
     category: 'EQUIPAMENTO',
     code: 'EQ-TANK',
-    description: `Reservatório Reserva de Incêndio (${project.reservoir.usableVolumeM3.toFixed(0)} m³ úteis)`,
+    description: `Reservatório Reserva Técnica de Incêndio — RTI Combinada (${tankVolM3.toFixed(0)} m³ úteis)`,
     unit: 'un',
     quantityNet: 1,
     wastePct: 0,
@@ -323,6 +460,8 @@ export function generateProjectBoq(project: SygmaProjectModel): BoqReport {
 
   return {
     currency: cur,
+    fxRateApplied: Number(fx.toFixed(4)),
+    fxRateSource,
     priceDate: '2026-01 (preços configuráveis de referência)',
     items,
     materialSubtotal: Number(materialSubtotal.toFixed(2)),
