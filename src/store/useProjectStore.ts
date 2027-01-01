@@ -1516,6 +1516,16 @@ export const useProjectStore = create<StoreState>((set, get) => {
     fetchLiveEurBrlRate: async () => {
       try {
         const resp = await fetch('/api/fx/eur-brl');
+        const isJson = (resp.headers.get('content-type') || '').toLowerCase().includes('application/json');
+        if (!isJson) {
+          set({
+            toastMessage: {
+              text: 'Serviço de câmbio automático indisponível em hospedagem estática. Informe a taxa EUR/BRL manualmente.',
+              tone: 'warning',
+            },
+          });
+          return;
+        }
         if (!resp.ok) {
           const err = (await resp.json().catch(() => ({}))) as { error?: string };
           set({

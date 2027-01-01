@@ -76,6 +76,12 @@ export const AiCopilotView: React.FC<{ authToken?: string }> = ({ authToken }) =
         },
         body: JSON.stringify({ prompt: clean, projectContext }),
       });
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (!contentType.includes('application/json')) {
+        throw new Error(
+          'Copiloto de IA indisponível em hospedagem estática (requer servidor Node/Express com GEMINI_API_KEY).',
+        );
+      }
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || 'Erro ao comunicar com o servidor de IA.');

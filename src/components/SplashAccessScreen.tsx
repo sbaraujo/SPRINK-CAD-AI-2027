@@ -12,14 +12,44 @@ import {
 } from 'lucide-react';
 import {
   ACCESS_CODE_LENGTH,
+  deriveAccessCodeFromDigest,
   formatAccessCodeInput,
   formatBirthDateInput,
   formatCpfInput,
   isValidAccessCodeFormat,
-  isValidBirthDate,
   isValidCpf,
   isValidEmail,
+  validateRegistrationInput,
 } from '../engines/accessControl';
+
+interface StaticAccessRecord {
+  code: string;
+  name: string;
+  email: string;
+  maskedCpf: string;
+}
+
+// Strict in-memory fallback map used only on static hosts (e.g., Netlify) without /api/* backend.
+// Never persisted to localStorage/sessionStorage to avoid exposing CPF or session data.
+const staticAccessRecords = new Map<string, StaticAccessRecord>();
+
+function isJsonResponse(resp: Response): boolean {
+  const ct = (resp.headers.get('content-type') || '').toLowerCase();
+  return ct.includes('application/json');
+}
+
+function shouldUseStaticFallback(resp: Response): boolean {
+  return !isJsonResponse(resp) || resp.status === 404 || resp.status === 405;
+}
+
+async function generateStaticAccessCode(canonical: string): Promise<string> {
+  if (!globalThis.crypto?.subtle) {
+    throw new Error('Navegador sem suporte a Web Crypto (SHA-256) para gerar o código em modo estático.');
+  }
+  const payload = new TextEncoder().encode(`SYGMA-STATIC-2027:${canonical}`);
+  const hashBuffer = await globalThis.crypto.subtle.digest('SHA-256', payload);
+  return deriveAccessCodeFromDigest(new Uint8Array(hashBuffer));
+}
 
 export interface AuthSession {
   token: string;
@@ -101,32 +131,48 @@ export const SplashAccessScreen: React.FC<SplashAccessScreenProps> = ({ onAuthen
     setEmailWasSent(null);
     setFieldErrors({});
 
-    const localErrors: Record<string, string> = {};
-    if (fullName.trim().split(/\s+/).length < 2) {
-      localErrors.fullName = 'Informe nome e sobrenome completos.';
-    }
-    if (!isValidBirthDate(birthDate)) {
-      localErrors.birthDate = 'Data inválida (DD/MM/AAAA).';
-    }
-    if (!isValidEmail(email)) {
-      localErrors.email = 'E-mail inválido.';
-    }
-    if (!isValidCpf(cpf)) {
-      localErrors.cpf = 'CPF inválido (Módulo 11).';
-    }
-    if (Object.keys(localErrors).length > 0) {
-      setFieldErrors(localErrors);
+    const validation = validateRegistrationInput({ fullName, birthDate, email, cpf });
+    if (!validation.valid) {
+      setFieldErrors(validation.errors as Record<string, string>);
       setErrorMsg('Corrija os campos destacados antes de gerar o código.');
       return;
     }
 
+    const issueStaticFallback = async () => {
+      const code = await generateStaticAccessCode(validation.canonical);
+      staticAccessRecords.set(validation.normalized.email, {
+        code,
+        name: validation.normalized.fullName,
+        email: validation.normalized.email,
+        maskedCpf: validation.normalized.maskedCpf,
+      });
+      setVerifyEmail(validation.normalized.email);
+      setEmailWasSent(false);
+      setPreviewCode(code);
+      setAccessCode(code);
+      setStatusMsg(
+        'Hospedagem estática detectada (sem servidor de e-mail ativo). O código de 23 caracteres foi gerado localmente via SHA-256. Nenhum e-mail automático foi enviado — copie o código, abra no seu aplicativo de e-mail ou clique em "Entrar Agora".',
+      );
+    };
+
     setSubmitting(true);
     try {
-      const resp = await fetch('/api/access/generate-code', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fullName, birthDate, email, cpf }),
-      });
+      let resp: Response | null = null;
+      try {
+        resp = await fetch('/api/access/generate-code', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fullName, birthDate, email, cpf }),
+        });
+      } catch {
+        resp = null;
+      }
+
+      if (!resp || shouldUseStaticFallback(resp)) {
+        await issueStaticFallback();
+        return;
+      }
+
       const data = (await resp.json()) as {
         ok?: boolean;
         error?: string;
@@ -141,7 +187,7 @@ export const SplashAccessScreen: React.FC<SplashAccessScreenProps> = ({ onAuthen
         throw new Error(data.error || 'Falha ao gerar o código de acesso.');
       }
 
-      const targetEmail = data.email ?? email.trim().toLowerCase();
+      const targetEmail = data.email ?? validation.normalized.email;
       setVerifyEmail(targetEmail);
       setEmailWasSent(Boolean(data.emailSent));
       setStatusMsg(data.emailNotice ?? 'Código de 23 caracteres gerado.');
@@ -163,8 +209,9 @@ export const SplashAccessScreen: React.FC<SplashAccessScreenProps> = ({ onAuthen
     setErrorMsg(null);
     setStatusMsg(null);
 
+    const cleanEmail = verifyEmail.trim().toLowerCase();
     const formatted = formatAccessCodeInput(accessCode);
-    if (!isValidEmail(verifyEmail)) {
+    if (!isValidEmail(cleanEmail)) {
       setErrorMsg('Informe o mesmo e-mail utilizado na geração do código.');
       return;
     }
@@ -173,13 +220,39 @@ export const SplashAccessScreen: React.FC<SplashAccessScreenProps> = ({ onAuthen
       return;
     }
 
+    const verifyStaticFallback = () => {
+      const record = staticAccessRecords.get(cleanEmail);
+      if (!record || record.code !== formatted) {
+        throw new Error(
+          'Código inválido ou não encontrado nesta sessão estática. Gere o código na aba "Solicitar Código" primeiro.',
+        );
+      }
+      onAuthenticated({
+        token: '',
+        name: record.name,
+        email: record.email,
+        maskedCpf: record.maskedCpf,
+      });
+    };
+
     setSubmitting(true);
     try {
-      const resp = await fetch('/api/access/verify-code', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: verifyEmail, accessCode: formatted }),
-      });
+      let resp: Response | null = null;
+      try {
+        resp = await fetch('/api/access/verify-code', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: cleanEmail, accessCode: formatted }),
+        });
+      } catch {
+        resp = null;
+      }
+
+      if (!resp || shouldUseStaticFallback(resp)) {
+        verifyStaticFallback();
+        return;
+      }
+
       const data = (await resp.json()) as {
         ok?: boolean;
         error?: string;
@@ -496,7 +569,7 @@ export const SplashAccessScreen: React.FC<SplashAccessScreenProps> = ({ onAuthen
               )}
 
               <div className="pt-2 border-t border-white/10 text-[10px] text-[#94A3B8] flex items-center justify-between gap-2">
-                <span>CPF validado (Mód. 11) · HMAC-SHA256</span>
+                <span>CPF validado (Mód. 11) · HMAC-SHA256 / SHA-256</span>
                 <span className="font-mono">Formato: 5-5-5-5 (23)</span>
               </div>
             </div>
