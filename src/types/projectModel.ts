@@ -64,6 +64,7 @@ export interface BuildingFloor {
   elevation: number; // meters above datum
   height: number; // floor-to-slab height (m)
   ceilingHeight: number; // clear ceiling height (m)
+  installationDropM?: number; // difference between ceiling height and sprinkler pipe/deflector height (m)
   roofSlopeDeg: number; // roof/ceiling slope degrees
   roofType?: RoofType; // flat, 1-slope (uma água), or 2-slope gable (duas águas)
   roofRidgeAxis?: 'X' | 'Y'; // ridge orientation (or slope axis for SINGLE_SLOPE)
@@ -175,6 +176,7 @@ export interface PipeSegment {
   lengthM: number; // geometric 3D length
   equivalentLengthM: number; // fittings equivalent length
   fittings: PipeFittingLoss[];
+  networkKind?: 'SPRINKLER' | 'HYDRANT'; // default SPRINKLER when omitted
 }
 
 export interface FireEquipment {
@@ -525,9 +527,104 @@ export interface HydrantSystemConfig {
   distributionPipeDnMm: number; // 65, 80, 100
   distributionLengthM: number;
   pipeCFactor: number; // 120
+  topology?: NetworkTopologyType; // TREE (Árvore), LOOP (Anel - recomendado), GRID (Malha)
   includeWithSprinklers: boolean;
   simultaneousMode: 'COMBINADO_SIMULTANEO' | 'MAIOR_DEMANDA';
   hydrantReserveL: number;
+}
+
+export type StorageCommodityClass =
+  | 'CLASSE_I'
+  | 'CLASSE_II'
+  | 'CLASSE_III'
+  | 'CLASSE_IV'
+  | 'PLASTICO_A_NAO_EXPANDIDO'
+  | 'PLASTICO_A_EXPANDIDO'
+  | 'PLASTICO_B'
+  | 'PLASTICO_C';
+
+export type StorageArrangementType =
+  | 'SOLID_PILED'
+  | 'PALLETIZED'
+  | 'BIN_BOX_SHELF'
+  | 'SINGLE_ROW_RACK'
+  | 'DOUBLE_ROW_RACK'
+  | 'MULTIPLE_ROW_RACK'
+  | 'DRIVE_IN_THROUGH'
+  | 'PUSH_BACK_FLOW'
+  | 'CANTILEVER'
+  | 'PORTABLE_RACK'
+  | 'OPEN_TOP_CONTAINERS';
+
+export interface StorageRackConfig {
+  enabled: boolean;
+  // 1. Commodity Classification
+  commodityClass: StorageCommodityClass;
+  plasticPercent: number; // % by weight or volume
+  packaging: 'PAPELAO' | 'PLASTICO' | 'MADEIRA' | 'ENCAPSULADO' | 'MISTA';
+  palletType: 'MADEIRA' | 'PLASTICO' | 'METAL';
+  palletWidthM: number;
+  palletDepthM: number;
+  palletOrientation: 'LONGITUDINAL' | 'TRANSVERSAL';
+  // 2. Storage & Ceiling Heights
+  maxStorageHeightM: number; // floor to top of commodity
+  rackStructureHeightM: number;
+  ceilingHeightM: number;
+  installationDropM: number; // ceiling minus sprinkler deflector height
+  // 3. Rack Dimensions & Arrangement
+  arrangement: StorageArrangementType;
+  rackDepthM: number;
+  rackWidthM: number;
+  tierCount: number; // number of storage levels
+  tierSpacingM: number; // height between beams
+  firstTierHeightM: number;
+  // 4. Aisles
+  mainAisleWidthM: number;
+  crossAisleWidthM: number;
+  minRackGapM: number;
+  // 5. Flue Spaces
+  hasLongitudinalFlue: boolean;
+  longitudinalFlueMm: number;
+  hasTransverseFlue: boolean;
+  transverseFlueMm: number;
+  transverseFlueSpacingM: number;
+  fluesVerticallyAligned: boolean;
+  // 6. Shelf Type
+  shelfType: 'OPEN' | 'SOLID';
+  solidShelfAreaM2: number;
+  shelfMaterial: 'METAL' | 'MADEIRA' | 'GRADE' | 'DECKING';
+  hasIntermediateDecking: boolean;
+  // 7. Encapsulation
+  encapsulation: 'NONE' | 'PARTIAL' | 'FULL';
+  encapsulationMaterial: 'FILME_PLASTICO' | 'PAPEL' | 'OUTRO';
+  // 8. System Selection & Hydraulics
+  protectionSystem: 'CMDA' | 'CMSA' | 'ESFR' | 'CMDA_IN_RACK';
+  pipeSystemType: 'WET' | 'DRY' | 'PREACTION';
+  designDensityMmMin: number;
+  designAreaM2: number;
+  simultaneousHeads: number;
+  minOperatingPressureBar: number;
+  kFactorMetric: number;
+  activationTempC: number;
+  responseType: 'STANDARD' | 'QUICK' | 'ESFR';
+  // 9. In-Rack Sprinklers
+  inRackRequired: boolean;
+  inRackLevels: number;
+  inRackHorizontalSpacingM: number;
+  inRackVerticalSpacingM: number;
+  hasHorizontalBarriers: boolean;
+  inRackRemoteHeads: number; // typically 8
+  // 10. Water Supply & Hose Stream
+  hoseStreamGpm: number; // 250-500 gpm typical NFPA 13
+  durationMin: number; // 60-120 min
+  // 11. Obstructions & Special Hazards
+  hasObstructions: boolean;
+  obstructionNotes: string;
+  hasMezzanines: boolean;
+  specialCommodities: string; // pneus, aerossóis, líquidos inflamáveis, bobinas de papel
+  roofSlopeDeg: number;
+  hasSmokeVenting: boolean;
+  ahjNotes: string;
 }
 
 export interface SygmaProjectModel {
@@ -548,6 +645,7 @@ export interface SygmaProjectModel {
   pumpRoom?: PumpRoomConfig;
   hydrantConfig?: HydrantSystemConfig;
   hydrants?: HydrantPoint[];
+  storageConfig?: StorageRackConfig;
   modelRevision: number;
   hydraulicResults: HydraulicRunResult | null;
   hydraulicResultsRevision: number; // matches modelRevision when valid

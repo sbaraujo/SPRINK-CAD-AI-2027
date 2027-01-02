@@ -19,12 +19,16 @@ import {
   Scan,
   Layers,
   Flame,
+  Sparkles,
+  Scissors,
+  Box,
 } from 'lucide-react';
 import { useProjectStore } from '../store/useProjectStore';
-import { applyOrthoConstraint, dist2D, snapToGrid } from '../engines/geometry';
+import { applyOrthoConstraint, dist2D, pointInPolygon, snapToGrid } from '../engines/geometry';
 import { exportFloorToDxf, exportFloorToSvg, triggerFileDownload } from '../engines/cadIoEngine';
 import { countNonOrthogonalPipes } from '../engines/pipeRouting';
-import type { CadTool, Point2D } from '../types/projectModel';
+import { CadIsometricView, CadSectionView } from './CadProjectionViews';
+import type { CadTool, NetworkTopologyType, Point2D, SprinklerOrientation } from '../types/projectModel';
 
 const TOOLS: Array<{ id: CadTool; label: string; icon: React.ComponentType<{ className?: string }>; shortcut?: string }> = [
   { id: 'SELECT', label: 'Selecionar', icon: MousePointer2, shortcut: 'V' },
@@ -64,6 +68,7 @@ export const CadCanvas2D: React.FC = () => {
     toggleOsnap,
     addArchElement,
     addZone,
+    updateZonePolygon,
     addSprinkler,
     addHydrant,
     moveSprinkler,
@@ -74,6 +79,7 @@ export const CadCanvas2D: React.FC = () => {
     setFloorRemoteArea,
     scaleFloorArchElements,
     enforceOrthogonal90,
+    autoRouteCompleteNetwork,
     setToast,
   } = useProjectStore();
 
@@ -81,6 +87,7 @@ export const CadCanvas2D: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const underlayImgRef = useRef<HTMLImageElement | null>(null);
 
+  const [viewMode, setViewMode] = useState<'PLAN' | 'SECTION' | 'ISO'>('PLAN');
   const [view, setView] = useState({ cx: 12, cy: 7, scale: 34 }); // px per meter
   const [cursorWorld, setCursorWorld] = useState<Point2D>({ x: 0, y: 0 });
   const [draftStart, setDraftStart] = useState<Point2D | null>(null);
@@ -88,11 +95,26 @@ export const CadCanvas2D: React.FC = () => {
   const [isPanning, setIsPanning] = useState(false);
   const panStartRef = useRef<{ sx: number; sy: number; cx: number; cy: number } | null>(null);
   const draggingSpkRef = useRef<string | null>(null);
+  const draggingZoneRef = useRef<{
+    zoneId: string;
+    handle: 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'move';
+    startWorld: Point2D;
+    origBounds: { minX: number; maxX: number; minY: number; maxY: number };
+  } | null>(null);
+  const rectDragStartedRef = useRef(false);
   const [calibrationDialog, setCalibrationDialog] = useState<{
     mode: 'UNDERLAY' | 'VECTOR';
     distPx: number;
     measuredMeters: number;
     realDistM: string;
+  } | null>(null);
+  const [autoNetModal, setAutoNetModal] = useState<{
+    ceilingHeightM: string;
+    installationDropM: string;
+    orientation: SprinklerOrientation;
+    kFactor: number;
+    sprinklerTopology: NetworkTopologyType;
+    hydrantTopology: NetworkTopologyType;
   } | null>(null);
 
   const activeFloor = project.floors.find((f) => f.id === activeFloorId) ?? project.floors[0];
@@ -340,10 +362,50 @@ export const CadCanvas2D: React.FC = () => {
 
         const c = z.polygon.reduce((acc, p) => ({ x: acc.x + p.x / z.polygon.length, y: acc.y + p.y / z.polygon.length }), { x: 0, y: 0 });
         const cp = worldToScreen(c.x, c.y, w, h);
-        ctx.fillStyle = 'rgba(148,163,184,0.6)';
-        ctx.font = '500 11px "IBM Plex Mono", monospace';
+        const isZoneSel = selected?.kind === 'ZONE' && selected.id === z.id;
+        ctx.fillStyle = isZoneSel ? '#FFFFFF' : 'rgba(148,163,184,0.65)';
+        ctx.font = '600 11px "IBM Plex Mono", monospace';
         ctx.textAlign = 'center';
-        ctx.fillText(`${z.name} · ${z.hazardClass} (${z.areaM2.toFixed(0)} m²)`, cp.x, cp.y + 4);
+        const xsZ = z.polygon.map((p) => p.x);
+        const ysZ = z.polygon.map((p) => p.y);
+        const minXZ = Math.min(...xsZ);
+        const maxXZ = Math.max(...xsZ);
+        const minYZ = Math.min(...ysZ);
+        const maxYZ = Math.max(...ysZ);
+        ctx.fillText(`${z.name} · ${(maxXZ - minXZ).toFixed(1)}×${(maxYZ - minYZ).toFixed(1)}m (${z.areaM2.toFixed(0)} m²)`, cp.x, cp.y + 4);
+
+        // 8 Interactive Drag-to-Expand Resize Handles when zone is selected
+        if (isZoneSel) {
+          const midX = (minXZ + maxXZ) / 2;
+          const midY = (minYZ + maxYZ) / 2;
+          const handles: Array<{ x: number; y: number }> = [
+            { x: minXZ, y: maxYZ },
+            { x: midX, y: maxYZ },
+            { x: maxXZ, y: maxYZ },
+            { x: maxXZ, y: midY },
+            { x: maxXZ, y: minYZ },
+            { x: midX, y: minYZ },
+            { x: minXZ, y: minYZ },
+            { x: minXZ, y: midY },
+          ];
+          const bMin = worldToScreen(minXZ, maxYZ, w, h);
+          const bMax = worldToScreen(maxXZ, minYZ, w, h);
+          ctx.save();
+          ctx.strokeStyle = '#38BDF8';
+          ctx.lineWidth = 1.8;
+          ctx.setLineDash([4, 3]);
+          ctx.strokeRect(bMin.x, bMin.y, bMax.x - bMin.x, bMax.y - bMin.y);
+          ctx.setLineDash([]);
+          handles.forEach((hp) => {
+            const sp = worldToScreen(hp.x, hp.y, w, h);
+            ctx.fillStyle = '#0B0F17';
+            ctx.strokeStyle = '#38BDF8';
+            ctx.lineWidth = 2;
+            ctx.fillRect(sp.x - 5, sp.y - 5, 10, 10);
+            ctx.strokeRect(sp.x - 5, sp.y - 5, 10, 10);
+          });
+          ctx.restore();
+        }
       }
     }
 
@@ -435,28 +497,35 @@ export const CadCanvas2D: React.FC = () => {
       const isSel = selected?.kind === 'PIPE' && selected.id === pipe.id;
       const pRes = hydro?.pipeResults[pipe.id];
 
-      let stroke = pipe.role === 'BRANCH' ? '#0EA5E9' : '#38BDF8';
-      if (pRes?.status === 'HIGH_VELOCITY') stroke = '#F59E0B';
-      if (pRes?.status === 'EXCESSIVE_LOSS') stroke = '#EF4444';
+      const isHydrant = pipe.networkKind === 'HYDRANT';
+      let stroke = isHydrant ? '#EF4444' : pipe.role === 'BRANCH' ? '#0EA5E9' : '#38BDF8';
+      if (!isHydrant && pRes?.status === 'HIGH_VELOCITY') stroke = '#F59E0B';
+      if (!isHydrant && pRes?.status === 'EXCESSIVE_LOSS') stroke = '#EF4444';
       if (isSel) stroke = '#FFFFFF';
 
       ctx.beginPath();
+      if (isHydrant && pipe.role === 'BRANCH') ctx.setLineDash([7, 3]);
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = isSel ? 6 : Math.max(2, pipe.nominalDiameterMm / 24);
+      ctx.lineWidth = isSel ? 6 : Math.max(isHydrant ? 2.8 : 2, pipe.nominalDiameterMm / 24);
       ctx.lineCap = 'round';
       ctx.stroke();
+      ctx.setLineDash([]);
 
-      if (view.scale >= 24 && Math.hypot(b.x - a.x, b.y - a.y) > 42) {
+      if (view.scale >= 22 && Math.hypot(b.x - a.x, b.y - a.y) > 42) {
         const mx = (a.x + b.x) / 2;
         const my = (a.y + b.y) / 2;
         ctx.fillStyle = '#090D14';
-        const label = pRes && Math.abs(pRes.flowLmin) > 1 ? `DN${pipe.nominalDiameterMm} · ${Math.abs(pRes.flowLmin).toFixed(0)}` : `DN${pipe.nominalDiameterMm}`;
+        const prefix = isHydrant ? 'H-' : '';
+        const label =
+          !isHydrant && pRes && Math.abs(pRes.flowLmin) > 1
+            ? `DN${pipe.nominalDiameterMm} · ${Math.abs(pRes.flowLmin).toFixed(0)}`
+            : `${prefix}DN${pipe.nominalDiameterMm}`;
         ctx.font = '500 10px "IBM Plex Mono", monospace';
         const tw = ctx.measureText(label).width;
         ctx.fillRect(mx - tw / 2 - 3, my - 13, tw + 6, 12);
-        ctx.fillStyle = isSel ? '#FFFFFF' : '#BAE6FD';
+        ctx.fillStyle = isSel ? '#FFFFFF' : isHydrant ? '#FCA5A5' : '#BAE6FD';
         ctx.textAlign = 'center';
         ctx.fillText(label, mx, my - 4);
       }
@@ -756,9 +825,69 @@ export const CadCanvas2D: React.FC = () => {
     const wp = applySnaps(raw, draftStart);
 
     if (activeTool === 'SELECT') {
+      // Check resize handles on currently selected zone first
+      if (selected?.kind === 'ZONE') {
+        const sz = project.zones.find((z) => z.id === selected.id && z.floorId === activeFloorId);
+        if (sz && sz.polygon.length >= 3) {
+          const xsZ = sz.polygon.map((p) => p.x);
+          const ysZ = sz.polygon.map((p) => p.y);
+          const origBounds = {
+            minX: Math.min(...xsZ),
+            maxX: Math.max(...xsZ),
+            minY: Math.min(...ysZ),
+            maxY: Math.max(...ysZ),
+          };
+          const midX = (origBounds.minX + origBounds.maxX) / 2;
+          const midY = (origBounds.minY + origBounds.maxY) / 2;
+          const handleTol = 12 / view.scale;
+          const handleList: Array<{ id: 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'; x: number; y: number }> = [
+            { id: 'nw', x: origBounds.minX, y: origBounds.maxY },
+            { id: 'n', x: midX, y: origBounds.maxY },
+            { id: 'ne', x: origBounds.maxX, y: origBounds.maxY },
+            { id: 'e', x: origBounds.maxX, y: midY },
+            { id: 'se', x: origBounds.maxX, y: origBounds.minY },
+            { id: 's', x: midX, y: origBounds.minY },
+            { id: 'sw', x: origBounds.minX, y: origBounds.minY },
+            { id: 'w', x: origBounds.minX, y: midY },
+          ];
+          const hitHandle = handleList.find((h) => Math.hypot(raw.x - h.x, raw.y - h.y) <= handleTol);
+          if (hitHandle) {
+            draggingZoneRef.current = { zoneId: sz.id, handle: hitHandle.id, startWorld: wp, origBounds };
+            return;
+          }
+          if (pointInPolygon(raw, sz.polygon)) {
+            draggingZoneRef.current = { zoneId: sz.id, handle: 'move', startWorld: wp, origBounds };
+            return;
+          }
+        }
+      }
+
       const hit = hitTest(raw);
-      setSelected(hit);
-      if (hit?.kind === 'SPRINKLER') draggingSpkRef.current = hit.id;
+      if (hit) {
+        setSelected(hit);
+        if (hit.kind === 'SPRINKLER') draggingSpkRef.current = hit.id;
+        return;
+      }
+      // Allow clicking inside any zone to select it and show resize handles
+      const hitZone = project.zones.find((z) => z.floorId === activeFloorId && pointInPolygon(raw, z.polygon));
+      if (hitZone) {
+        setSelected({ kind: 'ZONE', id: hitZone.id });
+        const xsZ = hitZone.polygon.map((p) => p.x);
+        const ysZ = hitZone.polygon.map((p) => p.y);
+        draggingZoneRef.current = {
+          zoneId: hitZone.id,
+          handle: 'move',
+          startWorld: wp,
+          origBounds: {
+            minX: Math.min(...xsZ),
+            maxX: Math.max(...xsZ),
+            minY: Math.min(...ysZ),
+            maxY: Math.max(...ysZ),
+          },
+        };
+        return;
+      }
+      setSelected(null);
       return;
     }
     if (activeTool === 'DELETE') {
@@ -835,9 +964,12 @@ export const CadCanvas2D: React.FC = () => {
       return;
     }
 
-    // Two-click drawing tools
+    // Drag-and-drop OR two-click drawing tools
     if (!draftStart) {
       setDraftStart(wp);
+      if (activeTool === 'ZONE' || activeTool === 'REMOTE_AREA') {
+        rectDragStartedRef.current = true;
+      }
       return;
     }
     if (activeTool === 'WALL') {
@@ -964,6 +1096,30 @@ export const CadCanvas2D: React.FC = () => {
     const raw = getPointerWorld(e);
     const snapped = applySnaps(raw, draftStart);
     setCursorWorld(snapped);
+    if (draggingZoneRef.current) {
+      const dz = draggingZoneRef.current;
+      let { minX, maxX, minY, maxY } = dz.origBounds;
+      if (dz.handle === 'move') {
+        const dx = snapped.x - dz.startWorld.x;
+        const dy = snapped.y - dz.startWorld.y;
+        minX += dx;
+        maxX += dx;
+        minY += dy;
+        maxY += dy;
+      } else {
+        if (dz.handle.includes('w')) minX = Math.min(maxX - 1.0, snapped.x);
+        if (dz.handle.includes('e')) maxX = Math.max(minX + 1.0, snapped.x);
+        if (dz.handle.includes('s')) minY = Math.min(maxY - 1.0, snapped.y);
+        if (dz.handle.includes('n')) maxY = Math.max(minY + 1.0, snapped.y);
+      }
+      updateZonePolygon(dz.zoneId, [
+        { x: Number(minX.toFixed(2)), y: Number(minY.toFixed(2)) },
+        { x: Number(maxX.toFixed(2)), y: Number(minY.toFixed(2)) },
+        { x: Number(maxX.toFixed(2)), y: Number(maxY.toFixed(2)) },
+        { x: Number(minX.toFixed(2)), y: Number(maxY.toFixed(2)) },
+      ]);
+      return;
+    }
     if (draggingSpkRef.current) {
       moveSprinkler(draggingSpkRef.current, snapped.x, snapped.y);
     }
@@ -974,6 +1130,47 @@ export const CadCanvas2D: React.FC = () => {
     setIsPanning(false);
     panStartRef.current = null;
     draggingSpkRef.current = null;
+    draggingZoneRef.current = null;
+
+    // Complete drag-and-drop rectangle creation for ZONE / REMOTE_AREA if dragged > 0.5 m
+    if (rectDragStartedRef.current && draftStart && (activeTool === 'ZONE' || activeTool === 'REMOTE_AREA')) {
+      const dx = Math.abs(cursorWorld.x - draftStart.x);
+      const dy = Math.abs(cursorWorld.y - draftStart.y);
+      rectDragStartedRef.current = false;
+      if (dx >= 0.8 && dy >= 0.8) {
+        const minX = Math.min(draftStart.x, cursorWorld.x);
+        const maxX = Math.max(draftStart.x, cursorWorld.x);
+        const minY = Math.min(draftStart.y, cursorWorld.y);
+        const maxY = Math.max(draftStart.y, cursorWorld.y);
+        const rectPoly = [
+          { x: Number(minX.toFixed(2)), y: Number(minY.toFixed(2)) },
+          { x: Number(maxX.toFixed(2)), y: Number(minY.toFixed(2)) },
+          { x: Number(maxX.toFixed(2)), y: Number(maxY.toFixed(2)) },
+          { x: Number(minX.toFixed(2)), y: Number(maxY.toFixed(2)) },
+        ];
+        if (activeTool === 'ZONE') {
+          addZone({
+            floorId: activeFloorId,
+            name: `Zona ${project.zones.length + 1}`,
+            hazardClass: 'OH2',
+            polygon: rectPoly,
+            designDensityMmMin: 8.1,
+            designAreaM2: 139,
+            hoseAllowanceLmin: 950,
+            durationMin: 60,
+            color: '#2563EB',
+            validationState: 'CONFIRMED',
+            origin: 'MANUAL',
+          });
+          setToast({ text: `Zona retangular ${dx.toFixed(1)}×${dy.toFixed(1)} m criada (arraste os cantos para expandir).`, tone: 'success' });
+        } else {
+          setFloorRemoteArea(activeFloorId, rectPoly);
+        }
+        setDraftStart(null);
+        setActiveTool('SELECT');
+      }
+    }
+
     if (draggedSpk) {
       enforceOrthogonal90(activeFloorId, true);
     }
@@ -1051,7 +1248,28 @@ export const CadCanvas2D: React.FC = () => {
       {/* CAD Toolbar */}
       <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-[#0F1623] border-b border-[#1E293B] overflow-x-auto">
         <div className="flex items-center gap-1 shrink-0">
-          {TOOLS.map((t) => {
+          {/* 2D / Corte / Isométrico Switcher */}
+          <div className="flex items-center bg-[#090D14] border border-[#1E293B] rounded p-0.5 mr-1.5">
+            {([
+              { id: 'PLAN', label: '2D Planta', icon: Square },
+              { id: 'SECTION', label: 'Corte', icon: Scissors },
+              { id: 'ISO', label: 'Isométrico', icon: Box },
+            ] as const).map((vm) => {
+              const VIcon = vm.icon;
+              return (
+                <button
+                  key={vm.id}
+                  onClick={() => setViewMode(vm.id)}
+                  className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium whitespace-nowrap cursor-pointer ${
+                    viewMode === vm.id ? 'bg-[#2563EB] text-white' : 'text-[#94A3B8] hover:text-white'
+                  }`}
+                >
+                  <VIcon className="w-3 h-3" /> {vm.label}
+                </button>
+              );
+            })}
+          </div>
+          {viewMode === 'PLAN' && TOOLS.map((t) => {
             const Icon = t.icon;
             const active = activeTool === t.id;
             return (
@@ -1063,17 +1281,33 @@ export const CadCanvas2D: React.FC = () => {
                   setActiveTool(t.id);
                 }}
                 title={`${t.label}${t.shortcut ? ` (${t.shortcut})` : ''}`}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                className={`flex items-center gap-1.5 px-2 py-1.5 rounded text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   active
                     ? 'bg-[#2563EB] text-white'
                     : 'text-[#94A3B8] hover:text-white hover:bg-[#1E293B]'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
-                <span className="hidden xl:inline">{t.label}</span>
+                <span className="hidden 2xl:inline">{t.label}</span>
               </button>
             );
           })}
+          <button
+            onClick={() =>
+              setAutoNetModal({
+                ceilingHeightM: String(activeFloor?.ceilingHeight ?? 4.0),
+                installationDropM: String(activeFloor?.installationDropM ?? 0.3),
+                orientation: 'UPRIGHT',
+                kFactor: 115,
+                sprinklerTopology: project.metadata.topologyType ?? 'GRID',
+                hydrantTopology: project.hydrantConfig?.topology ?? 'LOOP',
+              })
+            }
+            className="ml-1 flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#059669] hover:bg-[#10B981] text-[11px] font-semibold text-[#052E16] whitespace-nowrap cursor-pointer"
+            title="Solicitar altura do teto/instalação e traçar toda a rede de Sprinklers + Hidrantes em 90°"
+          >
+            <Sparkles className="w-3 h-3" /> Rede Completa
+          </button>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -1163,34 +1397,162 @@ export const CadCanvas2D: React.FC = () => {
         </div>
       </div>
 
-      {/* Canvas Viewport */}
+      {/* Viewport: 2D Planta, Corte (Elevação) ou Isométrico */}
       <div ref={containerRef} className="relative flex-1 min-h-0 overflow-hidden">
-        <canvas
-          ref={canvasRef}
-          className={`block w-full h-full ${activeTool === 'PAN' ? 'cursor-grab' : activeTool === 'SELECT' ? 'cursor-default' : 'cursor-crosshair'}`}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerLeave={handlePointerUp}
-          onWheel={handleWheel}
-        />
+        {viewMode === 'SECTION' ? (
+          <CadSectionView project={project} activeFloorId={activeFloorId} />
+        ) : viewMode === 'ISO' ? (
+          <CadIsometricView project={project} activeFloorId={activeFloorId} />
+        ) : (
+          <canvas
+            ref={canvasRef}
+            className={`block w-full h-full ${activeTool === 'PAN' ? 'cursor-grab' : activeTool === 'SELECT' ? 'cursor-default' : 'cursor-crosshair'}`}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerLeave={handlePointerUp}
+            onWheel={handleWheel}
+          />
+        )}
 
-        {/* Quick Coordinate & Context Readout */}
-        <div className="pointer-events-none absolute bottom-2.5 left-3 flex items-center gap-3 px-2.5 py-1 rounded bg-[#0F1623]/90 border border-[#1E293B] text-[11px] font-mono tabular-nums text-[#94A3B8]">
-          <span>X: <strong className="text-[#E6ECF4]">{cursorWorld.x.toFixed(2)} m</strong></span>
-          <span>Y: <strong className="text-[#E6ECF4]">{cursorWorld.y.toFixed(2)} m</strong></span>
-          <span>Escala: {view.scale.toFixed(0)} px/m</span>
-          <span>{activeFloor?.code} (z={activeFloor?.elevation.toFixed(1)} m)</span>
-          {overlayFloor && (
-            <span className="text-[#C084FC]">
-              Sobrep.: {overlayFloor.code} (Δz={(activeFloor.elevation - overlayFloor.elevation).toFixed(1)} m)
-            </span>
-          )}
-          {activeTool === 'CALIBRATE' && <span className="text-[#10B981]">Clique 2 pontos de distância conhecida na planta</span>}
-          {activeTool === 'ZONE_POLY' && <span className="text-[#38BDF8]">Clique os vértices da zona; feche com Enter ou no ponto verde</span>}
-          {activeTool === 'REMOTE_AREA' && <span className="text-[#FCD34D]">Arraste/clique 2 cantos para definir a área remota de cálculo</span>}
-          {activeTool === 'HYDRANT' && <span className="text-[#FCA5A5]">Clique na planta para inserir um abrigo de hidrante (anel 30 m NBR 13714)</span>}
-        </div>
+        {/* Quick Coordinate & Context Readout (2D Plan only) */}
+        {viewMode === 'PLAN' && (
+          <div className="pointer-events-none absolute bottom-2.5 left-3 flex flex-wrap items-center gap-3 px-2.5 py-1 rounded bg-[#0F1623]/90 border border-[#1E293B] text-[11px] font-mono tabular-nums text-[#94A3B8]">
+            <span>X: <strong className="text-[#E6ECF4]">{cursorWorld.x.toFixed(2)} m</strong></span>
+            <span>Y: <strong className="text-[#E6ECF4]">{cursorWorld.y.toFixed(2)} m</strong></span>
+            <span>Teto: <strong className="text-white">{activeFloor?.ceilingHeight.toFixed(2)} m</strong></span>
+            <span>Δh: <strong className="text-[#38BDF8]">{(activeFloor?.installationDropM ?? 0.3).toFixed(2)} m</strong></span>
+            <span>{activeFloor?.code} (z={activeFloor?.elevation.toFixed(1)} m)</span>
+            {overlayFloor && (
+              <span className="text-[#C084FC]">
+                Sobrep.: {overlayFloor.code} (Δz={(activeFloor.elevation - overlayFloor.elevation).toFixed(1)} m)
+              </span>
+            )}
+            {activeTool === 'ZONE' && <span className="text-[#38BDF8]">Arraste e solte para criar o retângulo</span>}
+            {activeTool === 'SELECT' && selected?.kind === 'ZONE' && <span className="text-[#34D399]">Arraste as alças azuis para expandir ou mover</span>}
+            {activeTool === 'CALIBRATE' && <span className="text-[#10B981]">Clique 2 pontos de distância conhecida na planta</span>}
+            {activeTool === 'ZONE_POLY' && <span className="text-[#38BDF8]">Clique os vértices; feche com Enter ou ponto verde</span>}
+            {activeTool === 'REMOTE_AREA' && <span className="text-[#FCD34D]">Arraste e solte para definir a área remota</span>}
+            {activeTool === 'HYDRANT' && <span className="text-[#FCA5A5]">Clique para inserir abrigo de hidrante (anel 30 m NBR 13714)</span>}
+          </div>
+        )}
+
+        {/* Complete Network Auto-Route Modal (requests ceiling height & Δh drop) */}
+        {autoNetModal && (
+          <div className="absolute inset-0 flex items-center justify-center bg-black/65 z-30 p-4">
+            <div className="w-full max-w-md rounded-lg bg-[#111824] border border-[#263142] p-5 space-y-4 text-xs">
+              <div>
+                <h3 className="text-sm font-semibold text-white">Traçado Automático Completo (Sprinklers + Hidrantes)</h3>
+                <p className="text-[#94A3B8] mt-0.5">
+                  Informe a altura do teto e a diferença entre o teto e a instalação da rede. Tudo será traçado em ângulos retos (90°).
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="space-y-1">
+                  <span className="text-[#CBD5E1] font-medium">Altura do Teto (m)</span>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="2.2"
+                    max="30"
+                    value={autoNetModal.ceilingHeightM}
+                    onChange={(e) => setAutoNetModal({ ...autoNetModal, ceilingHeightM: e.target.value })}
+                    className="w-full px-3 py-2 rounded bg-[#0B0F17] border border-[#263142] font-mono text-white"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[#CBD5E1] font-medium">Diferença Teto − Inst. (Δh m)</span>
+                  <input
+                    type="number"
+                    step="0.05"
+                    min="0.05"
+                    max="3.0"
+                    value={autoNetModal.installationDropM}
+                    onChange={(e) => setAutoNetModal({ ...autoNetModal, installationDropM: e.target.value })}
+                    className="w-full px-3 py-2 rounded bg-[#0B0F17] border border-[#263142] font-mono text-white"
+                  />
+                </label>
+              </div>
+              <div className="px-3 py-2 rounded bg-[#0B0F17] border border-[#1E293B] font-mono text-[#38BDF8] flex items-center justify-between">
+                <span>Altura resultante da instalação / defletor:</span>
+                <strong>
+                  {Math.max(
+                    1.8,
+                    (parseFloat(autoNetModal.ceilingHeightM) || 4) - (parseFloat(autoNetModal.installationDropM) || 0.3),
+                  ).toFixed(2)}{' '}
+                  m
+                </strong>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="space-y-1">
+                  <span className="text-[#CBD5E1]">Sprinkler / K</span>
+                  <select
+                    value={`${autoNetModal.orientation}|${autoNetModal.kFactor}`}
+                    onChange={(e) => {
+                      const [o, k] = e.target.value.split('|');
+                      setAutoNetModal({ ...autoNetModal, orientation: o as SprinklerOrientation, kFactor: Number(k) });
+                    }}
+                    className="w-full px-2 py-1.5 rounded bg-[#0B0F17] border border-[#263142] text-white"
+                  >
+                    <option value="UPRIGHT|115">Upright K115</option>
+                    <option value="PENDENT|80">Pendente K80 (QR)</option>
+                    <option value="PENDENT|115">Pendente K115</option>
+                    <option value="ESFR|240">ESFR K240 (K16.8)</option>
+                    <option value="SIDEWALL|80">Sidewall K80</option>
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[#CBD5E1]">Topologia SPK</span>
+                  <select
+                    value={autoNetModal.sprinklerTopology}
+                    onChange={(e) => setAutoNetModal({ ...autoNetModal, sprinklerTopology: e.target.value as NetworkTopologyType })}
+                    className="w-full px-2 py-1.5 rounded bg-[#0B0F17] border border-[#263142] text-white"
+                  >
+                    <option value="GRID">Malha (Grid)</option>
+                    <option value="LOOP">Anel (Loop)</option>
+                    <option value="TREE">Árvore (Tree)</option>
+                  </select>
+                </label>
+                <label className="space-y-1 col-span-2">
+                  <span className="text-[#CBD5E1]">Topologia Hidrantes (NBR 13714)</span>
+                  <select
+                    value={autoNetModal.hydrantTopology}
+                    onChange={(e) => setAutoNetModal({ ...autoNetModal, hydrantTopology: e.target.value as NetworkTopologyType })}
+                    className="w-full px-2 py-1.5 rounded bg-[#0B0F17] border border-[#263142] text-white"
+                  >
+                    <option value="LOOP">Anel / Loop (Recomendado)</option>
+                    <option value="GRID">Malha / Grid (Alto risco)</option>
+                    <option value="TREE">Árvore / Dead-End</option>
+                  </select>
+                </label>
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  onClick={() => setAutoNetModal(null)}
+                  className="px-3 py-1.5 text-xs text-[#94A3B8] hover:text-white cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  onClick={() => {
+                    autoRouteCompleteNetwork(activeFloorId, {
+                      ceilingHeightM: Math.max(2.2, parseFloat(autoNetModal.ceilingHeightM) || 4),
+                      installationDropM: Math.max(0.05, parseFloat(autoNetModal.installationDropM) || 0.3),
+                      orientation: autoNetModal.orientation,
+                      kMetric: autoNetModal.kFactor,
+                      sprinklerTopology: autoNetModal.sprinklerTopology,
+                      hydrantTopology: autoNetModal.hydrantTopology,
+                    });
+                    setAutoNetModal(null);
+                  }}
+                  className="px-4 py-1.5 text-xs font-semibold rounded bg-[#059669] text-[#052E16] hover:bg-[#10B981] cursor-pointer"
+                >
+                  Gerar Toda a Rede (90°)
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Calibration Modal */}
         {calibrationDialog && (

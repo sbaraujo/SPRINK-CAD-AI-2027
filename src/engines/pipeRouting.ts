@@ -1,4 +1,5 @@
 import type {
+  HydrantPoint,
   NetworkTopologyType,
   PipeMaterialId,
   PipeNode,
@@ -757,3 +758,207 @@ export function autoSizePipesNfpa13(
     notes,
   };
 }
+
+/**
+ * Generates a strict 90-degree orthogonal hydrant distribution pipe network
+ * (NBR 13714) connecting pump/riser to every hydrant cabinet on a floor.
+ * Supports TREE (dead-end), LOOP (perimeter ring — recommended), and GRID topologies.
+ */
+export function generateOrthogonalHydrantNetwork(
+  floorId: string,
+  hydrants: HydrantPoint[],
+  riserX: number,
+  riserY: number,
+  floorElev: number,
+  ceilingHeight: number,
+  topology: NetworkTopologyType = 'LOOP',
+  mainDnMm = 80,
+  branchDnMm = 65,
+  material: PipeMaterialId = 'STEEL_SCH40'
+): RouteGenerationResult {
+  const mat = PIPE_MATERIALS[material] ?? PIPE_MATERIALS.STEEL_SCH40;
+  const floorHydrants = hydrants.filter((h) => h.floorId === floorId);
+  const nodes: PipeNode[] = [];
+  const pipes: PipeSegment[] = [];
+
+  if (floorHydrants.length === 0) return { nodes, pipes };
+
+  const safeMainDn = Math.max(65, mainDnMm);
+  const safeBranchDn = Math.max(65, branchDnMm);
+  const headerZ = Number((floorElev + Math.max(2.6, ceilingHeight - 0.55)).toFixed(2));
+  const valveZ = Number((floorElev + 1.2).toFixed(2));
+  let nodeSeq = 1;
+  let pipeSeq = 1;
+
+  const mkNode = (x: number, y: number, z: number, nodeType: PipeNode['nodeType'], tag?: string): PipeNode => {
+    const n: PipeNode = {
+      id: createId('HN'),
+      tag: tag ?? `HN-${nodeSeq++}`,
+      floorId,
+      x: Number(x.toFixed(2)),
+      y: Number(y.toFixed(2)),
+      z: Number(z.toFixed(2)),
+      nodeType,
+    };
+    nodes.push(n);
+    return n;
+  };
+
+  const mkPipe = (
+    a: PipeNode,
+    b: PipeNode,
+    dn: number,
+    role: PipeSegment['role'],
+    fittings: PipeSegment['fittings'] = []
+  ): PipeSegment | null => {
+    const len = dist3D(a, b);
+    if (len < 0.05) return null;
+    const spec = getPipeSpec(material, dn);
+    const eqLen = computeEquivalentLength(fittings, dn, mat.cFactor);
+    const p: PipeSegment = {
+      id: createId('HP'),
+      tag: `HT-${pipeSeq++}`,
+      floorId,
+      startNodeId: a.id,
+      endNodeId: b.id,
+      nominalDiameterMm: dn,
+      internalDiameterMm: spec.internalDiameterMm,
+      material,
+      role,
+      cFactor: mat.cFactor,
+      roughnessMm: mat.roughnessMm,
+      lengthM: Number(len.toFixed(2)),
+      equivalentLengthM: Number(eqLen.toFixed(2)),
+      fittings,
+      networkKind: 'HYDRANT',
+    };
+    pipes.push(p);
+    return p;
+  };
+
+  const connectOrtho = (
+    a: PipeNode,
+    b: PipeNode,
+    dn: number,
+    role: PipeSegment['role']
+  ) => {
+    // Axis-aligned X -> Y -> Z strict 90-degree routing
+    let cur = a;
+    if (Math.abs(b.x - cur.x) > 0.05 && Math.abs(b.y - cur.y) > 0.05) {
+      const mid = mkNode(b.x, cur.y, cur.z, 'JUNCTION');
+      mkPipe(cur, mid, dn, role, [{ type: 'ELBOW_90', count: 1 }]);
+      cur = mid;
+    }
+    if (Math.abs(b.x - cur.x) > 0.05 || Math.abs(b.y - cur.y) > 0.05) {
+      const top = Math.abs(b.z - cur.z) > 0.05 ? mkNode(b.x, b.y, cur.z, 'JUNCTION') : b;
+      mkPipe(cur, top, dn, role, [{ type: 'ELBOW_90', count: 1 }]);
+      cur = top;
+    }
+    if (Math.abs(b.z - cur.z) > 0.05) {
+      mkPipe(cur, b, dn, role, [{ type: 'ELBOW_90', count: 1 }]);
+    }
+  };
+
+  // Perimeter ring bounds encompassing all hydrants on the floor
+  const xs = floorHydrants.map((h) => h.x);
+  const ys = floorHydrants.map((h) => h.y);
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
+
+  // Riser from pump / shaft base up to hydrant header elevation
+  const riserBase = mkNode(riserX, riserY, floorElev + 0.2, 'RISER_BASE', 'H-RISER');
+  const riserTop = mkNode(riserX, riserY, headerZ, 'RISER_TOP', 'H-TOPO');
+  mkPipe(riserBase, riserTop, safeMainDn, 'RISER', [{ type: 'GATE_VALVE', count: 1 }]);
+
+  if (topology === 'LOOP' || topology === 'GRID') {
+    const pad = 0.25;
+    const rx1 = Number((minX - pad).toFixed(2));
+    const rx2 = Number((maxX + pad).toFixed(2));
+    const ry1 = Number((minY - pad).toFixed(2));
+    const ry2 = Number((maxY + pad).toFixed(2));
+
+    const cSW = mkNode(rx1, ry1, headerZ, 'JUNCTION', 'H-ANEL-SW');
+    const cSE = mkNode(rx2, ry1, headerZ, 'JUNCTION', 'H-ANEL-SE');
+    const cNE = mkNode(rx2, ry2, headerZ, 'JUNCTION', 'H-ANEL-NE');
+    const cNW = mkNode(rx1, ry2, headerZ, 'JUNCTION', 'H-ANEL-NW');
+
+    // Feed ring strictly at 90 degrees from riser top
+    connectOrtho(riserTop, cSW, safeMainDn, 'MAIN');
+
+    // Perimeter closed ring (Anel)
+    if (Math.abs(rx2 - rx1) > 0.2) {
+      mkPipe(cSW, cSE, safeMainDn, 'HEADER', [{ type: 'ELBOW_90', count: 1 }]);
+      mkPipe(cNE, cNW, safeMainDn, 'HEADER', [{ type: 'ELBOW_90', count: 1 }]);
+    }
+    if (Math.abs(ry2 - ry1) > 0.2) {
+      mkPipe(cSE, cNE, safeMainDn, 'HEADER', [{ type: 'ELBOW_90', count: 1 }]);
+      mkPipe(cNW, cSW, safeMainDn, 'HEADER', [{ type: 'ELBOW_90', count: 1 }]);
+    }
+
+    // Optional central cross-tie for GRID topology
+    if (topology === 'GRID' && rx2 - rx1 > 8 && ry2 - ry1 > 8) {
+      const midY = Number(((ry1 + ry2) / 2).toFixed(2));
+      const mW = mkNode(rx1, midY, headerZ, 'JUNCTION');
+      const mE = mkNode(rx2, midY, headerZ, 'JUNCTION');
+      mkPipe(mW, mE, safeMainDn, 'CROSS_MAIN', [{ type: 'TEE_BRANCH', count: 2 }]);
+    }
+
+    // Connect each hydrant cabinet orthogonally to nearest ring edge + vertical drop to 1.20 m
+    for (const h of floorHydrants) {
+      const dLeft = Math.abs(h.x - rx1);
+      const dRight = Math.abs(h.x - rx2);
+      const dBot = Math.abs(h.y - ry1);
+      const dTop = Math.abs(h.y - ry2);
+      const minD = Math.min(dLeft, dRight, dBot, dTop);
+
+      let tapX = h.x;
+      let tapY = h.y;
+      if (minD === dLeft) tapX = rx1;
+      else if (minD === dRight) tapX = rx2;
+      else if (minD === dBot) tapY = ry1;
+      else tapY = ry2;
+
+      const tapNode = mkNode(tapX, tapY, headerZ, 'JUNCTION');
+      const dropTop = mkNode(h.x, h.y, headerZ, 'JUNCTION');
+      const targetZ = h.kind === 'RECALQUE' ? Number((floorElev + 0.35).toFixed(2)) : valveZ;
+      const valveNode = mkNode(h.x, h.y, targetZ, 'JUNCTION', h.tag);
+
+      if (Math.hypot(dropTop.x - tapNode.x, dropTop.y - tapNode.y) > 0.05) {
+        connectOrtho(tapNode, dropTop, safeBranchDn, 'BRANCH');
+        mkPipe(dropTop, valveNode, safeBranchDn, 'BRANCH', [{ type: 'GATE_VALVE', count: 1 }]);
+      } else {
+        mkPipe(tapNode, valveNode, safeBranchDn, 'BRANCH', [{ type: 'GATE_VALVE', count: 1 }]);
+      }
+    }
+  } else {
+    // TREE (Dead-End): spine along average Y + orthogonal branches to each hydrant
+    const spineY = Number(((minY + maxY) / 2).toFixed(2));
+    const startSpine = mkNode(minX, spineY, headerZ, 'JUNCTION');
+    connectOrtho(riserTop, startSpine, safeMainDn, 'MAIN');
+
+    const sorted = [...floorHydrants].sort((a, b) => a.x - b.x || a.y - b.y);
+    let prevSpine = startSpine;
+    for (const h of sorted) {
+      const junction =
+        Math.abs(h.x - prevSpine.x) > 0.05 ? mkNode(h.x, spineY, headerZ, 'JUNCTION') : prevSpine;
+      if (junction !== prevSpine) {
+        mkPipe(prevSpine, junction, safeMainDn, 'MAIN', [{ type: 'TEE_RUN', count: 1 }]);
+        prevSpine = junction;
+      }
+      const targetZ = h.kind === 'RECALQUE' ? Number((floorElev + 0.35).toFixed(2)) : valveZ;
+      const dropTop = mkNode(h.x, h.y, headerZ, 'JUNCTION');
+      const valveNode = mkNode(h.x, h.y, targetZ, 'JUNCTION', h.tag);
+      if (Math.abs(dropTop.y - junction.y) > 0.05) {
+        mkPipe(junction, dropTop, safeBranchDn, 'BRANCH', [{ type: 'TEE_BRANCH', count: 1 }]);
+        mkPipe(dropTop, valveNode, safeBranchDn, 'BRANCH', [{ type: 'ELBOW_90', count: 1 }]);
+      } else {
+        mkPipe(junction, valveNode, safeBranchDn, 'BRANCH', [{ type: 'GATE_VALVE', count: 1 }]);
+      }
+    }
+  }
+
+  return { nodes, pipes };
+}
+

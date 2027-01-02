@@ -40,6 +40,7 @@ import {
 } from '../engines/pipeRouting';
 import { createId } from '../engines/geometry';
 import type { NetworkTopologyType, PipeMaterialId, RoofType, SprinklerOrientation } from '../types/projectModel';
+import { StorageRackConfigurator } from './StorageRackConfigurator';
 
 export const ProjectOverviewView: React.FC = () => {
   const { project, updateMetadata, startBlankProject, loadTemplate, setActiveTab } = useProjectStore();
@@ -638,6 +639,9 @@ export const SprinklersDesignView: React.FC = () => {
           );
         })}
       </div>
+
+      {/* Configuração de Estocagem / Racks (High-Piled Storage — 11 categorias NFPA 13) */}
+      <StorageRackConfigurator />
     </div>
   );
 };

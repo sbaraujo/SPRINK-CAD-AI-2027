@@ -7,7 +7,7 @@ import {
   DEFAULT_HYDRANT_CONFIG,
 } from '../engines/fireProtectionExtras';
 import { generateExecutiveMemorialPdf } from '../engines/cadIoEngine';
-import type { BrazilianHydrantRiskClass } from '../types/projectModel';
+import type { BrazilianHydrantRiskClass, NetworkTopologyType } from '../types/projectModel';
 
 export const HydrantsView: React.FC = () => {
   const {
@@ -15,6 +15,7 @@ export const HydrantsView: React.FC = () => {
     activeFloorId,
     updateHydrantConfig,
     autoPlaceHydrants,
+    autoRouteHydrantsForFloor,
     clearFloorHydrants,
     removeHydrant,
     runNfpa13AutoSizing,
@@ -50,6 +51,12 @@ export const HydrantsView: React.FC = () => {
             className="px-3 py-1.5 rounded bg-[#1E293B] text-xs text-white hover:bg-[#334155] cursor-pointer"
           >
             Todos os Pisos
+          </button>
+          <button
+            onClick={() => autoRouteHydrantsForFloor(activeFloorId)}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#B91C1C] border border-[#EF4444]/60 text-xs font-semibold text-white hover:bg-[#991B1B] cursor-pointer"
+          >
+            <Flame className="w-3.5 h-3.5" /> Traçar Rede (90°)
           </button>
           <button
             onClick={() => {
@@ -183,6 +190,18 @@ export const HydrantsView: React.FC = () => {
             <label className="space-y-1">
               <span className="text-[#94A3B8]">Comp. Ramal Principal (m)</span>
               <input type="number" step="0.5" value={cfg.distributionLengthM} onChange={(e) => updateHydrantConfig({ distributionLengthM: Number(e.target.value) || 30 })} className="w-full px-2 py-1.5 rounded bg-[#0B0F17] border border-[#263142] font-mono text-white" />
+            </label>
+            <label className="space-y-1">
+              <span className="text-[#94A3B8]">Topologia Rede (NBR 13714)</span>
+              <select
+                value={cfg.topology ?? 'LOOP'}
+                onChange={(e) => updateHydrantConfig({ topology: e.target.value as NetworkTopologyType })}
+                className="w-full px-2 py-1.5 rounded bg-[#0B0F17] border border-[#263142] text-white"
+              >
+                <option value="LOOP">Anel / Loop (Recomendada)</option>
+                <option value="GRID">Malha / Grid (Máxima Confiab.)</option>
+                <option value="TREE">Árvore / Dead-End</option>
+              </select>
             </label>
             <label className="space-y-1">
               <span className="text-[#94A3B8]">Modo Cálculo Final</span>

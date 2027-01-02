@@ -17,11 +17,13 @@ import type {
   PipeMaterialId,
   PipeNode,
   PipeSegment,
+  Point2D,
   PumpConfiguration,
   PumpRoomConfig,
   ReservoirConfiguration,
   SprinklerHead,
   SprinklerOrientation,
+  StorageRackConfig,
   SygmaProjectMetadata,
   SygmaProjectModel,
 } from '../types/projectModel';
@@ -31,6 +33,7 @@ import { autoRenumberNetwork, solveHydraulicNetwork } from '../engines/hydraulic
 import {
   autoSizePipesNfpa13,
   enforceOrthogonal90Pipes,
+  generateOrthogonalHydrantNetwork,
   generateOrthogonalPipeNetwork,
   optimizePipeDiameters,
   type Nfpa13SizingOptions,
@@ -52,6 +55,7 @@ import {
 } from '../engines/fireProtectionExtras';
 import type { IfcImportResult } from '../engines/bimIfcEngine';
 import { validateImportFile } from '../engines/cadIoEngine';
+import { DEFAULT_STORAGE_CONFIG } from '../engines/storageEngine';
 
 const STORAGE_KEY = 'sygma_sprinkcad_pro_2027_v2';
 
@@ -171,6 +175,21 @@ interface StoreState {
   autoPlaceHydrants: (floorId?: string) => void;
   clearFloorHydrants: (floorId: string) => void;
   removeHydrant: (id: string) => void;
+  updateZonePolygon: (zoneId: string, polygon: Point2D[]) => void;
+  updateStorageConfig: (patch: Partial<StorageRackConfig>) => void;
+  autoRouteHydrantsForFloor: (floorId: string, topology?: NetworkTopologyType) => void;
+  autoRouteCompleteNetwork: (
+    floorId: string,
+    opts?: {
+      ceilingHeightM?: number;
+      installationDropM?: number;
+      orientation?: SprinklerOrientation;
+      kMetric?: number;
+      sprinklerTopology?: NetworkTopologyType;
+      hydrantTopology?: NetworkTopologyType;
+      material?: PipeMaterialId;
+    }
+  ) => void;
 }
 
 function loadInitialProject(): SygmaProjectModel {
@@ -1072,13 +1091,14 @@ export const useProjectStore = create<StoreState>((set, get) => {
       const floor = prev.floors.find((f) => f.id === floorId);
       if (!floor) return;
       const hasSourceOnOtherFloor = prev.nodes.some((n) => n.floorId !== floorId && n.nodeType === 'SOURCE');
+      const dropM = Math.max(0.05, floor.installationDropM ?? 0.3);
       const net = generateOrthogonalPipeNetwork(
         floorId,
         prev.sprinklers,
         0.8,
         0.8,
         floor.elevation,
-        Math.max(2.2, floor.ceilingHeight - 0.3),
+        Math.max(1.8, floor.ceilingHeight - dropM),
         topology,
         material,
         !hasSourceOnOtherFloor,
@@ -1115,7 +1135,16 @@ export const useProjectStore = create<StoreState>((set, get) => {
         }
       }
 
-      const ortho = enforceOrthogonal90Pipes([...prev.nodes.filter((n) => n.floorId !== floorId), ...net.nodes], [...prev.pipes.filter((pi) => pi.floorId !== floorId), ...net.pipes, ...extraPipes]);
+      const keptHydrantPipes = prev.pipes.filter((pi) => pi.floorId === floorId && pi.networkKind === 'HYDRANT');
+      const keptHydrantNodeIds = new Set<string>();
+      keptHydrantPipes.forEach((hp) => {
+        keptHydrantNodeIds.add(hp.startNodeId);
+        keptHydrantNodeIds.add(hp.endNodeId);
+      });
+      const keptNodes = prev.nodes.filter((n) => n.floorId !== floorId || keptHydrantNodeIds.has(n.id));
+      const keptPipes = [...prev.pipes.filter((pi) => pi.floorId !== floorId), ...keptHydrantPipes];
+
+      const ortho = enforceOrthogonal90Pipes([...keptNodes, ...net.nodes], [...keptPipes, ...net.pipes, ...extraPipes]);
 
       commit(
         (p) => ({
@@ -1704,5 +1733,141 @@ export const useProjectStore = create<StoreState>((set, get) => {
         return { project: next };
       });
     },
+
+    updateZonePolygon: (zoneId, polygon) => {
+      if (polygon.length < 3) return;
+      const area = Number(polygonArea(polygon).toFixed(2));
+      commit(
+        (prev) => ({
+          ...prev,
+          zones: prev.zones.map((z) => (z.id === zoneId ? { ...z, polygon, areaM2: area } : z)),
+        }),
+        true,
+        { objectType: 'ZONE', objectId: zoneId, field: 'RESIZE', prevVal: '—', newVal: `${area.toFixed(1)} m²` }
+      );
+    },
+
+    updateStorageConfig: (patch) => {
+      set((state) => {
+        const current = state.project.storageConfig ?? DEFAULT_STORAGE_CONFIG;
+        const nextCfg: StorageRackConfig = { ...current, ...patch };
+        const next: SygmaProjectModel = {
+          ...state.project,
+          storageConfig: nextCfg,
+          modelRevision: state.project.modelRevision + 1,
+        };
+        persistProject(next);
+        return { project: next };
+      });
+    },
+
+    autoRouteHydrantsForFloor: (floorId, topology) => {
+      const prev = get().project;
+      const floor = prev.floors.find((f) => f.id === floorId);
+      if (!floor) return;
+      const hCfg = prev.hydrantConfig ?? DEFAULT_HYDRANT_CONFIG;
+      const topo = topology ?? hCfg.topology ?? 'LOOP';
+
+      let floorHydrants = (prev.hydrants ?? []).filter((h) => h.floorId === floorId);
+      let nextHydrants = [...(prev.hydrants ?? [])];
+      if (floorHydrants.length === 0) {
+        const placed = autoPlaceHydrantsForFloor(prev, floorId);
+        floorHydrants = placed;
+        nextHydrants = [...nextHydrants, ...placed];
+      }
+      if (floorHydrants.length === 0) {
+        set({
+          toastMessage: {
+            text: 'Desenhe uma zona ou importe a planta antes de traçar a rede de hidrantes.',
+            tone: 'warning',
+          },
+        });
+        return;
+      }
+
+      const net = generateOrthogonalHydrantNetwork(
+        floorId,
+        floorHydrants,
+        0.8,
+        0.8,
+        floor.elevation,
+        floor.ceilingHeight,
+        topo,
+        Math.max(65, hCfg.distributionPipeDnMm || 80),
+        65,
+        'STEEL_SCH40'
+      );
+
+      // Remove only prior hydrant pipes & orphan hydrant nodes on this floor
+      const remainingPipes = prev.pipes.filter((p) => !(p.floorId === floorId && p.networkKind === 'HYDRANT'));
+      const remainingNodeIds = new Set<string>();
+      remainingPipes.forEach((p) => {
+        remainingNodeIds.add(p.startNodeId);
+        remainingNodeIds.add(p.endNodeId);
+      });
+      const remainingNodes = prev.nodes.filter(
+        (n) => n.floorId !== floorId || remainingNodeIds.has(n.id) || n.nodeType === 'SOURCE' || n.nodeType === 'SPRINKLER'
+      );
+
+      const ortho = enforceOrthogonal90Pipes([...remainingNodes, ...net.nodes], [...remainingPipes, ...net.pipes]);
+
+      commit(
+        (p) => ({
+          ...p,
+          hydrants: nextHydrants,
+          hydrantConfig: { ...(p.hydrantConfig ?? DEFAULT_HYDRANT_CONFIG), enabled: true, topology: topo },
+          nodes: ortho.nodes,
+          pipes: ortho.pipes,
+        }),
+        true,
+        { objectType: 'HYDRANTS', objectId: floorId, field: 'AUTO_ROUTE', prevVal: '—', newVal: `${topo} (${net.pipes.length} trechos · 90°)` },
+        {
+          text: `Rede de hidrantes (${topo === 'LOOP' ? 'Anel' : topo === 'GRID' ? 'Malha' : 'Árvore'}) traçada a 90° com ${net.pipes.length} trechos.`,
+          tone: 'success',
+        }
+      );
+    },
+
+    autoRouteCompleteNetwork: (floorId, opts) => {
+      const state = get();
+      const floor = state.project.floors.find((f) => f.id === floorId);
+      if (!floor) return;
+      const zones = state.project.zones.filter((z) => z.floorId === floorId);
+      if (zones.length === 0) {
+        set({
+          toastMessage: {
+            text: 'Desenhe pelo menos um retângulo/zona antes de traçar a rede automática.',
+            tone: 'warning',
+          },
+        });
+        return;
+      }
+
+      // 1. Apply requested ceiling height and ceiling-to-installation drop Δh
+      if (opts?.ceilingHeightM !== undefined || opts?.installationDropM !== undefined) {
+        const nextCeiling = Math.max(2.2, opts.ceilingHeightM ?? floor.ceilingHeight);
+        const nextDrop = Math.max(0.05, Math.min(nextCeiling - 1.8, opts.installationDropM ?? floor.installationDropM ?? 0.3));
+        state.updateFloor(floorId, {
+          ceilingHeight: Number(nextCeiling.toFixed(2)),
+          height: Number(Math.max(nextCeiling + 0.25, floor.height).toFixed(2)),
+          installationDropM: Number(nextDrop.toFixed(2)),
+        });
+        if (state.project.storageConfig) {
+          state.updateStorageConfig({ ceilingHeightM: Number(nextCeiling.toFixed(2)), installationDropM: Number(nextDrop.toFixed(2)) });
+        }
+      }
+
+      // 2. Auto-distribute sprinklers across all zones
+      state.autoGenerateSprinklersForFloor(floorId, opts?.orientation ?? 'UPRIGHT', opts?.kMetric);
+      // 3. Auto-route orthogonal 90° sprinkler pipe network
+      state.autoRouteFloorNetwork(
+        floorId,
+        opts?.sprinklerTopology ?? state.project.metadata.topologyType ?? 'GRID',
+        opts?.material ?? 'STEEL_SCH40'
+      );
+      // 4. Auto-place hydrants (if missing) & route orthogonal 90° hydrant pipe network
+      state.autoRouteHydrantsForFloor(floorId, opts?.hydrantTopology ?? state.project.hydrantConfig?.topology ?? 'LOOP');
+    },
   };
 });
+
