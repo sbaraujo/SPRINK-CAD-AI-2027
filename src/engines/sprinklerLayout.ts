@@ -371,3 +371,61 @@ export function analyzeRemoteArea(project: SygmaProjectModel, floorId: string): 
     recommendedHeadCount,
   };
 }
+
+export interface RemoteAreaCandidateResult {
+  floorId: string;
+  geometricFarthestIds: string[];
+  hydraulicWorstIds: string[];
+  differsFromGeometric: boolean;
+  headCountTarget: number;
+  note: string;
+}
+
+/**
+ * Compares geometrically farthest sprinkler cluster vs. hydraulically worst cluster
+ * (using solved nodal pressures when valid, otherwise source-path distance).
+ */
+export function findWorstCaseRemoteArea(project: SygmaProjectModel, floorId: string): RemoteAreaCandidateResult {
+  const floorSpks = project.sprinklers.filter((s) => s.floorId === floorId);
+  const analysis = analyzeRemoteArea(project, floorId);
+  const targetN = Math.min(floorSpks.length, Math.max(1, analysis.recommendedHeadCount));
+  const sources = project.nodes.filter((n) => n.nodeType === 'SOURCE' || n.nodeType === 'RESERVOIR');
+  const refX = sources[0]?.x ?? 0;
+  const refY = sources[0]?.y ?? 0;
+
+  const byGeoDist = [...floorSpks].sort(
+    (a, b) => Math.hypot(b.x - refX, b.y - refY) - Math.hypot(a.x - refX, a.y - refY)
+  );
+  const geometricFarthestIds = byGeoDist.slice(0, targetN).map((s) => s.id);
+
+  let hydraulicWorstIds = geometricFarthestIds;
+  let note = 'Sem resultado hidráulico válido; seleção preliminar por distância geométrica à fonte.';
+  if (project.hydraulicResults && project.hydraulicResultsValid) {
+    const res = project.hydraulicResults;
+    const nodeBySpr = new Map<string, string>();
+    for (const n of project.nodes) {
+      if (n.sprinklerId) nodeBySpr.set(n.sprinklerId, n.id);
+    }
+    const byPressure = [...floorSpks].sort((a, b) => {
+      const pa = res.nodeResults[nodeBySpr.get(a.id) ?? '']?.pressureBar ?? 999;
+      const pb = res.nodeResults[nodeBySpr.get(b.id) ?? '']?.pressureBar ?? 999;
+      return pa - pb;
+    });
+    hydraulicWorstIds = byPressure.slice(0, targetN).map((s) => s.id);
+    note = 'Área remota selecionada por menor pressão residual nodal (critério hidráulico real).';
+  }
+
+  const geoSet = new Set(geometricFarthestIds);
+  const differsFromGeometric = hydraulicWorstIds.some((id) => !geoSet.has(id));
+  if (differsFromGeometric) {
+    note += ' ATENÇÃO: posição hidraulicamente mais desfavorável DIFERE da geometricamente mais distante!';
+  }
+  return {
+    floorId,
+    geometricFarthestIds,
+    hydraulicWorstIds,
+    differsFromGeometric,
+    headCountTarget: targetN,
+    note,
+  };
+}

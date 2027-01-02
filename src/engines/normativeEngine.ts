@@ -1,15 +1,61 @@
-import type { ComplianceCheckItem, SygmaProjectModel } from '../types/projectModel';
+import type {
+  ComplianceCheckItem,
+  ComplianceIndicator,
+  NormativeRequirement,
+  SygmaProjectModel,
+  TrafficLightState,
+} from '../types/projectModel';
 import { HAZARD_DESIGN_CRITERIA } from './catalog';
-import { computeFluidDeliveryTime } from './hydraulicEngine';
+import { computeFluidDeliveryTime, findDisconnectedComponents } from './hydraulicEngine';
 import { detectInterferences } from './interferenceEngine';
 import { analyzePumpAndSupply } from './pumpAndReservoir';
 import { analyzeRemoteArea, analyzeZoneCoverage } from './sprinklerLayout';
+import { evaluateStorageProtection } from './storageEngine';
 import { barToMeterH2O } from './units';
-import { getNormativeEditionLabel } from './normativeLibrary';
+import { getNormativeEditionLabel, NORMATIVE_LIBRARY } from './normativeLibrary';
+import { evaluateNfpa13Requirements } from './standards/nfpa13_2019';
+import { evaluateNbr10897Requirements } from './standards/nbr10897_2020';
+import { evaluateEn12845Requirements } from './standards/en12845_2015';
+import { evaluateLpcRequirements } from './standards/lpcRules';
+
+function mapReqToCheck(req: NormativeRequirement): ComplianceCheckItem {
+  return {
+    id: req.id,
+    standard: req.standard,
+    edition: req.edition,
+    reference: `${req.section}${req.tableOrFigure ? ` · ${req.tableOrFigure}` : ''}`,
+    category: 'NORMATIVA',
+    rule: req.parameter,
+    parameter: req.parameter,
+    measuredValue: req.evidence,
+    targetValue: req.valueOrRange,
+    status: req.result,
+    evidence: `${req.conditions} — Exceções: ${req.exceptions}`,
+    tableOrFigure: req.tableOrFigure,
+    conditions: req.conditions,
+    unit: req.unit,
+    method: req.method,
+    exceptions: req.exceptions,
+  };
+}
+
+/**
+ * Returns traceable normative requirements strictly from the active standard module
+ * (NO cross-mixing between NFPA 13:2019, ABNT NBR 10897:2020, EN 12845:2015, LPC Rules).
+ */
+export function getStandardSpecificRequirements(project: SygmaProjectModel): NormativeRequirement[] {
+  const std = project.metadata.standard;
+  if (std === 'NFPA13') return evaluateNfpa13Requirements(project);
+  if (std === 'NBR10897') return evaluateNbr10897Requirements(project);
+  if (std === 'EN12845') return evaluateEn12845Requirements(project);
+  if (std === 'LPC') return evaluateLpcRequirements(project);
+  return [];
+}
 
 export function runNormativeAudit(project: SygmaProjectModel): ComplianceCheckItem[] {
   const std = project.metadata.standard;
   const edition = getNormativeEditionLabel(std);
+  const stdEntry = NORMATIVE_LIBRARY[std];
   const items: ComplianceCheckItem[] = [];
   const res = project.hydraulicResults;
 
@@ -29,25 +75,28 @@ export function runNormativeAudit(project: SygmaProjectModel): ComplianceCheckIt
       evidence: 'O modelo sofreu alterações ou ainda não foi executado o cálculo hidráulico.',
     });
   } else {
+    const mathOk = res.converged && res.maxMassResidualLmin < 0.06;
     items.push({
       id: 'MAT-01',
       standard: std,
       edition,
-      reference: 'Balanço de massa (continuidade)',
+      reference: 'Balanço de massa (continuidade) e fecho de energia',
       category: 'MATEMATICA',
       rule: 'Convergência numérica e conservação de massa nos nós',
       parameter: 'Resíduo máx. de caudal',
-      measuredValue: `${res.maxMassResidualLmin.toFixed(4)} L/min (${res.iterations} iter.)`,
+      measuredValue: `${res.maxMassResidualLmin.toFixed(4)} L/min (${res.iterations} iter. · ΔE=${res.maxEnergyResidualM.toExponential(2)} m)`,
       targetValue: '< 0.06 L/min (convergido)',
-      status: res.converged && res.maxMassResidualLmin < 0.06 ? 'CONFORME' : 'NAO_CONFORME',
-      evidence: res.converged ? `Solver ${res.engineVersion} convergiu.` : 'Solver não convergiu.',
+      status: mathOk ? 'CONFORME' : 'NAO_CONFORME',
+      evidence: res.converged
+        ? `Solver ${res.engineVersion} convergiu.${res.pumpCoupled ? ' Curva real H(Q) da bomba acoplada.' : ''}`
+        : 'BLOQUEIO: Solver NÃO convergiu — resultado não pode ser aprovado.',
     });
 
     items.push({
       id: 'MAT-02',
       standard: std,
       edition,
-      reference: 'Continuidade da rede',
+      reference: 'Continuidade topológica da rede',
       category: 'MATEMATICA',
       rule: 'Ausência de nós hidráulicos desconectados',
       parameter: 'Nós isolados',
@@ -60,14 +109,21 @@ export function runNormativeAudit(project: SygmaProjectModel): ComplianceCheckIt
           : `Nós isolados: ${res.disconnectedNodeIds.join(', ')}.`,
     });
 
-    // Pressure limits
+    // Pressure limits using ACTIVE standard default/configured thresholds
     const minPReq = project.metadata.minSprinklerPressureBar;
     const minPStatus = res.minSprinklerPressureBar >= minPReq ? 'CONFORME' : 'NAO_CONFORME';
     items.push({
       id: 'NORM-01',
       standard: std,
       edition,
-      reference: std === 'EN12845' ? 'Critério de pressão mínima no sprinkler' : 'Pressão mínima de descarga (0.5 bar / 7 psi mín. usual)',
+      reference:
+        std === 'EN12845'
+          ? 'EN 12845:2015 §13.3.1'
+          : std === 'NBR10897'
+            ? 'ABNT NBR 10897:2020 §9.4.4.1'
+            : std === 'NFPA13'
+              ? 'NFPA 13:2019 §27.2.4.1.1'
+              : 'Pressão mínima de operação',
       category: 'NORMATIVA',
       rule: 'Pressão mínima no sprinkler mais desfavorável',
       parameter: 'Pressão residual mínima',
@@ -89,17 +145,18 @@ export function runNormativeAudit(project: SygmaProjectModel): ComplianceCheckIt
           : undefined,
     });
 
+    const maxPTarget = stdEntry.defaultLimits.maxSprinklerPressureBar;
     items.push({
       id: 'NORM-02',
       standard: std,
       edition,
-      reference: 'Limite de sobrepressão nos bicos',
+      reference: `${stdEntry.shortName} — limite máximo de sobrepressão`,
       category: 'NORMATIVA',
       rule: 'Pressão máxima admissível no sprinkler',
       parameter: 'Pressão máxima nos bicos',
       measuredValue: `${res.maxSprinklerPressureBar.toFixed(2)} bar`,
-      targetValue: '≤ 12.10 bar (175 psi típico)',
-      status: res.maxSprinklerPressureBar <= 12.1 ? 'CONFORME' : 'NAO_CONFORME',
+      targetValue: `≤ ${maxPTarget.toFixed(2)} bar`,
+      status: res.maxSprinklerPressureBar <= maxPTarget ? 'CONFORME' : 'NAO_CONFORME',
       evidence: 'Avaliação da pressão residual máxima em todos os sprinklers ativos.',
     });
 
@@ -110,14 +167,19 @@ export function runNormativeAudit(project: SygmaProjectModel): ComplianceCheckIt
       id: 'NORM-03',
       standard: std,
       edition,
-      reference: std === 'EN12845' ? 'Critério de velocidade em condutas' : 'Boa prática de velocidade (limitação de perdas e golpe de aríete)',
+      reference:
+        std === 'EN12845'
+          ? 'EN 12845:2015 §13.2.2'
+          : `${stdEntry.shortName} — critério de velocidade`,
       category: 'NORMATIVA',
       rule: 'Velocidade máxima em tubagens da rede',
       parameter: 'Velocidade máxima',
       measuredValue: `${res.maxVelocityMs.toFixed(2)} m/s`,
       targetValue: `≤ ${maxVel.toFixed(2)} m/s`,
       status: velOk ? 'CONFORME' : 'NAO_CONFORME',
-      evidence: worstPipe ? `Trecho crítico: ${worstPipe.tag} (${worstPipe.flowLmin.toFixed(1)} L/min, DN int. ${worstPipe.internalDiameterMm.toFixed(1)} mm).` : 'Sem trechos ativos.',
+      evidence: worstPipe
+        ? `Trecho crítico: ${worstPipe.tag} (${worstPipe.flowLmin.toFixed(1)} L/min, DN int. ${worstPipe.internalDiameterMm.toFixed(1)} mm).`
+        : 'Sem trechos ativos.',
       remediationHint: !velOk ? 'Aumentar o diâmetro nominal nos trechos com velocidade elevada.' : undefined,
       remediationAction:
         !velOk && worstPipe
@@ -129,20 +191,40 @@ export function runNormativeAudit(project: SygmaProjectModel): ComplianceCheckIt
           : undefined,
     });
 
-    // Pump & Reservoir check
+    // Pump & Reservoir check — attributed strictly to the ACTIVE standard (NO forced NFPA 20 injection into EN12845/NBR10897!)
+    const pumpRefStd = std === 'NFPA13' ? 'NFPA20' : std;
+    const pumpRefEdition = std === 'NFPA13'
+      ? getNormativeEditionLabel('NFPA20')
+      : edition;
+    const pumpRefLabel =
+      std === 'EN12845'
+        ? 'EN 12845:2015 §10 (Fontes de Água e Bombas)'
+        : std === 'NBR10897'
+          ? 'ABNT NBR 10897:2020 (Abastecimento e Bombas)'
+          : std === 'LPC'
+            ? 'LPC Rules TB 215 (Histórico — seguradora)'
+            : 'Curva de bomba e reserva de água';
+
     const pumpAnalysis = analyzePumpAndSupply(
       project.pump,
       project.reservoir,
       res.totalDemandLmin,
       barToMeterH2O(res.sourcePressureRequiredBar),
-      Math.max(0, (project.floors[project.floors.length - 1]?.elevation ?? 0) - project.reservoir.waterLevelM)
+      Math.max(0, (project.floors[project.floors.length - 1]?.elevation ?? 0) - project.reservoir.waterLevelM),
+      {
+        fluidTempC: project.metadata.fluidTempC ?? 20,
+        altitudeM: project.metadata.altitudeM ?? 0,
+        suctionPipeDnMm: project.pumpRoom?.suctionDiameterMm,
+        suctionLengthM: project.pumpRoom?.suctionLengthM,
+        suctionLiftM: project.pumpRoom?.suctionType === 'NEGATIVE_LIFT' ? project.pumpRoom.suctionLiftM : undefined,
+      }
     );
 
     items.push({
       id: 'NORM-04',
-      standard: 'NFPA20',
-      edition: getNormativeEditionLabel('NFPA20'),
-      reference: 'Curva de bomba e reserva de água',
+      standard: pumpRefStd,
+      edition: pumpRefEdition,
+      reference: pumpRefLabel,
       category: 'NORMATIVA',
       rule: 'Capacidade do reservatório para autonomia mínima',
       parameter: 'Volume útil vs. requerido',
@@ -162,17 +244,33 @@ export function runNormativeAudit(project: SygmaProjectModel): ComplianceCheckIt
 
     items.push({
       id: 'NORM-NPSH',
-      standard: 'NFPA20',
-      edition: getNormativeEditionLabel('NFPA20'),
-      reference: 'Verificação de cavitação (NPSHa vs. NPSHr)',
+      standard: pumpRefStd,
+      edition: pumpRefEdition,
+      reference: `${pumpRefLabel} — cavitação a 150%`,
       category: 'NORMATIVA',
-      rule: 'Margem NPSH disponível acima do requerido pela bomba',
+      rule: 'Margem NPSH disponível (T/altitude/sucção 150%) acima do requerido',
       parameter: 'NPSHa / NPSHr',
       measuredValue: `${pumpAnalysis.npshAvailableM.toFixed(2)} m / ${project.pump.npshRequiredM.toFixed(2)} m`,
       targetValue: 'Margem ≥ 0.50 m',
       status: pumpAnalysis.npshOk ? 'CONFORME' : 'NAO_CONFORME',
-      evidence: `Margem líquida estimada: ${pumpAnalysis.npshMarginM.toFixed(2)} m (água a 20°C).`,
+      evidence: `T=${pumpAnalysis.npshFluidTempC}°C, alt=${pumpAnalysis.npshAltitudeM} m, hf_suc(150%)=${pumpAnalysis.suctionLossAt150M.toFixed(2)} m, margem=${pumpAnalysis.npshMarginM.toFixed(2)} m.`,
     });
+
+    if (pumpAnalysis.curveExtrapolated || res.pumpCurveExtrapolated) {
+      items.push({
+        id: 'NORM-PUMP-EXT',
+        standard: pumpRefStd,
+        edition: pumpRefEdition,
+        reference: 'Envelope certificado da curva H(Q)',
+        category: 'NORMATIVA',
+        rule: 'Operação dentro da faixa da curva do fabricante (sem extrapolação)',
+        parameter: 'Faixa Q da curva H(Q)',
+        measuredValue: `Q=${(res.pumpOperatingFlowLmin ?? pumpAnalysis.dutyFlowLmin).toFixed(0)} L/min [EXTRAPOLADO]`,
+        targetValue: 'Dentro dos pontos fornecidos',
+        status: 'NAO_CONFORME',
+        evidence: 'Curva da bomba extrapolada/limitada fora da faixa nominal ou CSV importado.',
+      });
+    }
 
     const fdt = computeFluidDeliveryTime(project);
     if (fdt.applicable) {
@@ -180,19 +278,26 @@ export function runNormativeAudit(project: SygmaProjectModel): ComplianceCheckIt
         id: 'NORM-FDT',
         standard: std,
         edition,
-        reference: 'Tempo de chegada da água (Dry / Preaction)',
+        reference: `${stdEntry.shortName} — tempo de chegada da água (ESTIMATIVA ANALÍTICA)`,
         category: 'NORMATIVA',
-        rule: 'Tempo estimado de descarga (Fluid Delivery Time)',
+        rule: 'Tempo estimado de descarga (Fluid Delivery Time — não certificado UL/FM)',
         parameter: 'FDT estimado',
         measuredValue: `${fdt.tripTimeSec.toFixed(1)} s (${fdt.totalPipeVolumeL.toFixed(0)} L)`,
-        targetValue: `≤ ${fdt.limitSec} s`,
-        status: fdt.passed ? 'CONFORME' : 'NAO_CONFORME',
+        targetValue: `≤ ${fdt.limitSec} s (validar com software UL/FM)`,
+        status: fdt.passed ? 'REVISAO_PROFISSIONAL' : 'NAO_CONFORME',
         evidence: fdt.note,
       });
     }
   }
 
-  // 1b. Remote Calculation Area & sloped roof (+30% NFPA 13) validation per floor
+  // 1a. Append strict standard-specific traceable requirements
+  for (const req of getStandardSpecificRequirements(project)) {
+    // Avoid duplicating identical min-pressure check if already present under exact semantics
+    if (items.some((it) => it.id === req.id)) continue;
+    items.push(mapReqToCheck(req));
+  }
+
+  // 1b. Remote Calculation Area & sloped roof validation per floor
   for (const fl of project.floors) {
     const hasZonesOrSpk = project.zones.some((z) => z.floorId === fl.id) || project.sprinklers.some((s) => s.floorId === fl.id);
     if (!hasZonesOrSpk) continue;
@@ -201,7 +306,10 @@ export function runNormativeAudit(project: SygmaProjectModel): ComplianceCheckIt
       id: `GEO-REM-${fl.code}`,
       standard: std,
       edition,
-      reference: ra.slopeFactorApplied > 1 ? 'NFPA 13 — Área remota (+30% inclinação > 9.46°)' : 'Área remota de cálculo hidráulico',
+      reference:
+        ra.slopeFactorApplied > 1
+          ? `${stdEntry.shortName} — Área remota (+30% inclinação > 9.46°)`
+          : 'Área remota de cálculo hidráulico',
       category: 'GEOMETRICA',
       rule: `Dimensão da área remota no piso ${fl.code}`,
       parameter: 'Área remota vs. exigida',
@@ -237,7 +345,25 @@ export function runNormativeAudit(project: SygmaProjectModel): ComplianceCheckIt
     });
   }
 
-  // 3. Geometric clash check
+  // 3. Storage check (standard-aware — never extrapolates LH/OH/EH to HHS)
+  if (project.storageConfig?.enabled) {
+    const stEval = evaluateStorageProtection(project.storageConfig, std);
+    items.push({
+      id: 'STOR-01',
+      standard: std,
+      edition,
+      reference: stEval.standardReference,
+      category: 'NORMATIVA',
+      rule: 'Armazenagem em racks — clearance, categoria e bloqueio de extrapolação',
+      parameter: stEval.classificationLabel,
+      measuredValue: `h=${project.storageConfig.maxStorageHeightM.toFixed(1)} m · clearance=${stEval.clearanceM.toFixed(2)} m`,
+      targetValue: `Clearance ≥ ${stEval.minRequiredClearanceM.toFixed(2)} m · Sistema ${stEval.recommendedSystem}`,
+      status: !stEval.clearanceOk ? 'NAO_CONFORME' : stEval.extrapolationBlocked ? 'REVISAO_PROFISSIONAL' : 'CONFORME',
+      evidence: stEval.warnings.slice(0, 2).join(' ') || stEval.notes[0],
+    });
+  }
+
+  // 4. Geometric clash check
   const clashes = detectInterferences(project);
   const criticalClashes = clashes.filter((c) => c.severity === 'CRITICA');
   items.push({
@@ -257,7 +383,7 @@ export function runNormativeAudit(project: SygmaProjectModel): ComplianceCheckIt
         : `Colisões em: ${criticalClashes.slice(0, 4).map((c) => `${c.pipeTag}↔${c.elementName}`).join(', ')}.`,
   });
 
-  // 4. Mandatory Professional Review disclaimer check
+  // 5. Mandatory Professional Review disclaimer check
   items.push({
     id: 'PROF-01',
     standard: std,
@@ -274,4 +400,159 @@ export function runNormativeAudit(project: SygmaProjectModel): ComplianceCheckIt
   });
 
   return items;
+}
+
+function resolveState(failed: number, pendingOrReview: number, applicable: boolean, hasData: boolean): TrafficLightState {
+  if (!applicable) return 'CINZA';
+  if (failed > 0) return 'VERMELHO';
+  if (!hasData || pendingOrReview > 0) return 'AMARELO';
+  return 'VERDE';
+}
+
+/**
+ * Painel Final de Conformidade — 10 separate domain indicators (NO single misleading global %).
+ * Traffic light: VERDE (ok) | AMARELO (pendente/revisão) | VERMELHO (falha bloqueante) | CINZA (não aplicável).
+ */
+export function buildCompliancePanel(project: SygmaProjectModel): ComplianceIndicator[] {
+  const checks = runNormativeAudit(project);
+  const res = project.hydraulicResults;
+  const conn = findDisconnectedComponents(project);
+  const clashes = detectInterferences(project);
+  const criticalClashes = clashes.filter((c) => c.severity === 'CRITICA');
+  const validHyd = Boolean(res && project.hydraulicResultsValid);
+
+  const pick = (ids: string[]) => checks.filter((c) => ids.some((prefix) => c.id.startsWith(prefix)));
+  const count = (list: ComplianceCheckItem[]) => ({
+    failed: list.filter((c) => c.status === 'NAO_CONFORME').length,
+    pending: list.filter((c) => c.status === 'PENDENTE' || c.status === 'REVISAO_PROFISSIONAL').length,
+    blockers: list.filter((c) => c.status === 'NAO_CONFORME').map((c) => `${c.id}: ${c.rule}`),
+  });
+
+  const geoList = pick(['GEO-']);
+  const geoC = count(geoList);
+
+  const hydChecks = pick(['NORM-01', 'NORM-02', 'NORM-03']);
+  const hydC = count(hydChecks);
+
+  const mathList = pick(['MAT-']);
+  const mathC = count(mathList);
+
+  const stdList = checks.filter(
+    (c) =>
+      c.category === 'NORMATIVA' &&
+      !c.id.startsWith('NORM-04') &&
+      !c.id.startsWith('NORM-NPSH') &&
+      !c.id.startsWith('NORM-PUMP-EXT') &&
+      !c.id.startsWith('STOR-')
+  );
+  const stdC = count(stdList);
+
+  const hasSupply = project.nodes.some((n) => n.nodeType === 'SOURCE' || n.nodeType === 'RESERVOIR');
+  const pumpChecks = pick(['NORM-NPSH', 'NORM-PUMP-EXT']);
+  const pumpC = count(pumpChecks);
+
+  const resChecks = pick(['NORM-04']);
+  const resC = count(resChecks);
+
+  const storageOn = Boolean(project.storageConfig?.enabled);
+  const storChecks = pick(['STOR-']);
+  const storC = count(storChecks);
+
+  const has3dGeo = project.pipes.length > 0 || project.sprinklers.length > 0;
+  const docReady = Boolean(project.metadata.engineerName && project.metadata.engineerLicense && project.metadata.client);
+
+  return [
+    {
+      domain: 'INTEGRIDADE_GEOMETRICA',
+      label: 'Integridade Geométrica',
+      state: resolveState(geoC.failed + (conn.orphanSprinklers.length > 0 ? 1 : 0), geoC.pending, true, project.zones.length > 0),
+      summary: `${conn.orphanSprinklers.length} bico(s) órfão(s) · ${criticalClashes.length} colisão(ões) crítica(s)`,
+      blockers: [...geoC.blockers, ...(conn.orphanSprinklers.length > 0 ? [`${conn.orphanSprinklers.length} sprinkler(s) desconectado(s)`] : [])],
+      checkedCount: geoList.length,
+      failedCount: geoC.failed,
+    },
+    {
+      domain: 'INTEGRIDADE_HIDRAULICA',
+      label: 'Integridade Hidráulica',
+      state: resolveState(hydC.failed + (conn.disconnectedNodes.length > 0 ? 1 : 0), hydC.pending, true, validHyd),
+      summary: validHyd && res ? `Pmin=${res.minSprinklerPressureBar.toFixed(2)} bar · Vmáx=${res.maxVelocityMs.toFixed(2)} m/s` : 'Aguardando cálculo hidráulico válido',
+      blockers: hydC.blockers,
+      checkedCount: hydChecks.length,
+      failedCount: hydC.failed,
+    },
+    {
+      domain: 'CONVERGENCIA_MATEMATICA',
+      label: 'Convergência Matemática',
+      state: resolveState(mathC.failed, mathC.pending, true, validHyd),
+      summary: validHyd && res ? `${res.converged ? 'Convergido' : 'NÃO convergido'} · Resíduo ${res.maxMassResidualLmin.toFixed(4)} L/min` : 'Cálculo não executado',
+      blockers: mathC.blockers,
+      checkedCount: mathList.length,
+      failedCount: mathC.failed,
+    },
+    {
+      domain: 'ATENDIMENTO_NORMATIVO',
+      label: `Atendimento Normativo (${NORMATIVE_LIBRARY[project.metadata.standard].shortName})`,
+      state: resolveState(stdC.failed, stdC.pending, true, stdList.length > 0),
+      summary: `${stdList.length} requisito(s) rastreável(is) · ${stdC.failed} falha(s)`,
+      blockers: stdC.blockers,
+      checkedCount: stdList.length,
+      failedCount: stdC.failed,
+    },
+    {
+      domain: 'ABASTECIMENTO',
+      label: 'Abastecimento',
+      state: resolveState(hasSupply ? 0 : 1, validHyd ? 0 : 1, true, hasSupply),
+      summary: hasSupply ? `${conn.sourceCount} fonte(s) conectada(s) ao modelo` : 'Nenhuma fonte/reservatório definido no grafo',
+      blockers: hasSupply ? [] : ['Defina ao menos 1 nó SOURCE ou RESERVOIR conectado à rede'],
+      checkedCount: 1,
+      failedCount: hasSupply ? 0 : 1,
+    },
+    {
+      domain: 'BOMBAS',
+      label: 'Bombas e NPSH (150%)',
+      state: resolveState(pumpC.failed, validHyd ? pumpC.pending : 1, true, validHyd),
+      summary: validHyd && res
+        ? `Curva ${res.pumpCoupled ? 'acoplada' : 'fixa'} · ${res.pumpCurveExtrapolated ? 'EXTRAPOLADA' : 'na faixa'}`
+        : 'Validar após cálculo hidráulico',
+      blockers: pumpC.blockers,
+      checkedCount: pumpChecks.length,
+      failedCount: pumpC.failed,
+    },
+    {
+      domain: 'RESERVATORIOS',
+      label: 'Reservatórios e Autonomia',
+      state: resolveState(resC.failed, validHyd ? resC.pending : 1, true, validHyd),
+      summary: `${project.reservoir.usableVolumeM3.toFixed(1)} m³ (${project.reservoir.durationRequiredMin} min req.)`,
+      blockers: resC.blockers,
+      checkedCount: resChecks.length,
+      failedCount: resC.failed,
+    },
+    {
+      domain: 'ARMAZENAGEM',
+      label: 'Armazenagem / Racks (HHS)',
+      state: resolveState(storC.failed, storC.pending, storageOn, storageOn),
+      summary: storageOn ? `Configurado (${project.storageConfig?.commodityClass})` : 'Não aplicável (sem racks ativos)',
+      blockers: storC.blockers,
+      checkedCount: storChecks.length,
+      failedCount: storC.failed,
+    },
+    {
+      domain: 'BIM',
+      label: 'Coordenação BIM / 3D',
+      state: resolveState(criticalClashes.length > 0 ? 1 : 0, clashes.length > criticalClashes.length ? 1 : 0, true, has3dGeo),
+      summary: `${criticalClashes.length} crítica(s) · ${clashes.length} total · IFC2x3/IFC4`,
+      blockers: criticalClashes.length > 0 ? [`${criticalClashes.length} interferência(s) física(s) crítica(s) ativa(s)`] : [],
+      checkedCount: 1,
+      failedCount: criticalClashes.length > 0 ? 1 : 0,
+    },
+    {
+      domain: 'DOCUMENTACAO',
+      label: 'Documentação e ART/AHJ',
+      state: docReady ? 'AMARELO' : 'VERMELHO',
+      summary: docReady ? `Resp.: ${project.metadata.engineerName} (exige assinatura/AHJ)` : 'Faltam dados de responsável técnico/cliente',
+      blockers: docReady ? [] : ['Preencha Nome, Registro Profissional e Cliente na ficha do projeto'],
+      checkedCount: 1,
+      failedCount: docReady ? 0 : 1,
+    },
+  ];
 }

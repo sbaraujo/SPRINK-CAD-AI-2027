@@ -10,14 +10,15 @@ import {
   DEFAULT_HYDRANT_CONFIG,
   DEFAULT_PUMP_ROOM,
 } from '../engines/fireProtectionExtras';
-import { runNormativeAudit } from '../engines/normativeEngine';
+import { buildCompliancePanel, runNormativeAudit } from '../engines/normativeEngine';
 import { getNormativeEditionLabel, NORMATIVE_LIBRARY } from '../engines/normativeLibrary';
+import { LPC_HISTORICAL_BULLETINS } from '../engines/standards/lpcRules';
 import { barToMeterH2O } from '../engines/units';
 import { InstallationDetailsPanel } from './InstallationDetailsView';
 import type { ControlStationType, NormativeStandardId, PumpDriverOption } from '../types/projectModel';
 
 export const PumpsView: React.FC = () => {
-  const { project, updatePump, updateReservoir, updateControlStation, updatePumpRoom, setToast } = useProjectStore();
+  const { project, updateMetadata, updatePump, updateReservoir, updateControlStation, updatePumpRoom, setToast } = useProjectStore();
   const h = project.hydraulicResults;
   const cmi = useMemo(() => calculateCompletePumpRoom(project), [project]);
   const csCfg = project.controlStation ?? DEFAULT_CONTROL_STATION;
@@ -30,8 +31,15 @@ export const PumpsView: React.FC = () => {
   const staticLiftM = Math.max(0, (project.floors[project.floors.length - 1]?.elevation ?? 0) - project.reservoir.waterLevelM);
 
   const analysis = useMemo(
-    () => analyzePumpAndSupply(project.pump, project.reservoir, sysDemand, sysHeadM, staticLiftM),
-    [project.pump, project.reservoir, sysDemand, sysHeadM, staticLiftM]
+    () =>
+      analyzePumpAndSupply(project.pump, project.reservoir, sysDemand, sysHeadM, staticLiftM, {
+        fluidTempC: project.metadata.fluidTempC ?? 20,
+        altitudeM: project.metadata.altitudeM ?? 0,
+        suctionPipeDnMm: prCfg.suctionDiameterMm,
+        suctionLengthM: prCfg.suctionLengthM,
+        suctionLiftM: prCfg.suctionType === 'NEGATIVE_LIFT' ? prCfg.suctionLiftM : undefined,
+      }),
+    [project.pump, project.reservoir, sysDemand, sysHeadM, staticLiftM, project.metadata.fluidTempC, project.metadata.altitudeM, prCfg]
   );
 
   // SVG chart scaling
@@ -167,7 +175,22 @@ export const PumpsView: React.FC = () => {
               <span className="text-[#94A3B8]">Duração Req. (min)</span>
               <input type="number" value={project.reservoir.durationRequiredMin} onChange={(e) => updateReservoir({ durationRequiredMin: Number(e.target.value) })} className="w-full px-2 py-1.5 rounded bg-[#0B0F17] border border-[#263142] font-mono text-white" />
             </label>
+            <label className="space-y-1">
+              <span className="text-[#94A3B8]">Temp. Água NPSH (°C)</span>
+              <input type="number" value={project.metadata.fluidTempC ?? 20} onChange={(e) => updateMetadata({ fluidTempC: Number(e.target.value) }, true)} className="w-full px-2 py-1.5 rounded bg-[#0B0F17] border border-[#263142] font-mono text-white" />
+            </label>
+            <label className="space-y-1">
+              <span className="text-[#94A3B8]">Altitude Local (m)</span>
+              <input type="number" value={project.metadata.altitudeM ?? 0} onChange={(e) => updateMetadata({ altitudeM: Number(e.target.value) }, true)} className="w-full px-2 py-1.5 rounded bg-[#0B0F17] border border-[#263142] font-mono text-white" />
+            </label>
           </div>
+          {analysis.warnings.length > 0 && (
+            <div className="p-2.5 rounded bg-[#271D0D] border border-[#F59E0B]/40 text-[11px] text-[#FDE68A] space-y-1">
+              {analysis.warnings.map((w, i) => (
+                <div key={i}>⚠ {w}</div>
+              ))}
+            </div>
+          )}
           <div className="pt-2 border-t border-[#1E293B] space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-[#94A3B8]">Curva do Fabricante (CSV)</span>
@@ -425,6 +448,7 @@ export const PumpsView: React.FC = () => {
 export const NormativeAuditView: React.FC = () => {
   const { project, updateMetadata, updatePump, updateReservoir, upgradePipeDn, runHydraulics } = useProjectStore();
   const checks = useMemo(() => runNormativeAudit(project), [project]);
+  const panel = useMemo(() => buildCompliancePanel(project), [project]);
 
   const counts = {
     ok: checks.filter((c) => c.status === 'CONFORME').length,
@@ -444,13 +468,27 @@ export const NormativeAuditView: React.FC = () => {
     }
   };
 
+  const lightStyles = {
+    VERDE: 'border-[#10B981]/50 bg-[#064E3B]/25 text-[#6EE7B7]',
+    AMARELO: 'border-[#F59E0B]/50 bg-[#78350F]/25 text-[#FDE68A]',
+    VERMELHO: 'border-[#EF4444]/60 bg-[#7F1D1D]/25 text-[#FCA5A5]',
+    CINZA: 'border-[#334155] bg-[#1E293B]/40 text-[#94A3B8]',
+  } as const;
+
+  const dotColors = {
+    VERDE: 'bg-[#10B981]',
+    AMARELO: 'bg-[#F59E0B]',
+    VERMELHO: 'bg-[#EF4444]',
+    CINZA: 'bg-[#64748B]',
+  } as const;
+
   return (
     <div className="h-full overflow-y-auto p-5 space-y-5 bg-[#0B0F17]">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-sm font-semibold text-white">Auditoria Normativa e Verificações Rastreáveis</h2>
           <p className="text-xs text-[#94A3B8]">
-            Biblioteca ativa: <span className="font-mono text-[#38BDF8]">{getNormativeEditionLabel(project.metadata.standard)}</span> · {NORMATIVE_LIBRARY[project.metadata.standard].scope} Não constitui certificação legal.
+            Biblioteca isolada ativa: <span className="font-mono text-[#38BDF8]">{getNormativeEditionLabel(project.metadata.standard)}</span> · {NORMATIVE_LIBRARY[project.metadata.standard].scope} Não constitui certificação legal.
           </p>
         </div>
         <select
@@ -458,14 +496,58 @@ export const NormativeAuditView: React.FC = () => {
           onChange={(e) => updateMetadata({ standard: e.target.value as NormativeStandardId })}
           className="px-3 py-1.5 rounded bg-[#0F1623] border border-[#263142] text-xs text-white cursor-pointer"
         >
-          <option value="NFPA13">NFPA 13 (2022)</option>
-          <option value="NBR10897">ABNT NBR 10897 (2020)</option>
-          <option value="EN12845">EN 12845:2015+A1:2019</option>
+          <option value="NFPA13">NFPA 13 (2019 Edition)</option>
+          <option value="NBR10897">ABNT NBR 10897 (2020 — Fig. 42 / §9.4)</option>
+          <option value="EN12845">EN 12845:2015 (Seção 13)</option>
+          <option value="LPC">LPC Rules (TB históricos isolados)</option>
           <option value="NFPA20">NFPA 20 (2022 — Bombas)</option>
           <option value="UNI10779">UNI 10779:2021</option>
           <option value="CUSTOM">Critério Personalizado</option>
         </select>
       </div>
+
+      {/* Painel Final de Conformidade — 10 indicadores independentes (SEM percentual global que oculte falhas críticas!) */}
+      <div className="p-4 rounded-lg bg-[#0F1623] border border-[#1E293B] space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-xs font-semibold text-white">
+            Painel Final de Conformidade — 10 Indicadores Independentes
+          </h3>
+          <span className="text-[11px] font-mono text-[#94A3B8]">
+            Sem média global · Qualquer indicador VERMELHO representa bloqueio crítico
+          </span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
+          {panel.map((ind) => (
+            <div key={ind.domain} className={`p-2.5 rounded border ${lightStyles[ind.state]} space-y-1`}>
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="font-semibold text-[11px] leading-tight text-white">{ind.label}</span>
+                <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${dotColors[ind.state]}`} title={ind.state} />
+              </div>
+              <div className="font-mono text-[10px] font-semibold tracking-wider">{ind.state}</div>
+              <div className="text-[10px] text-[#CBD5E1] leading-snug">{ind.summary}</div>
+              {ind.blockers.length > 0 && (
+                <div className="text-[10px] text-[#FCA5A5] border-t border-[#EF4444]/30 pt-1">
+                  {ind.blockers[0]}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {project.metadata.standard === 'LPC' && (
+        <div className="p-3.5 rounded-lg bg-[#0F1623] border border-[#334155] space-y-2 text-xs">
+          <div className="font-semibold text-[#FDE68A]">Boletins Técnicos Históricos LPC (separados da norma base)</div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            {LPC_HISTORICAL_BULLETINS.map((tb) => (
+              <div key={tb.code} className="p-2 rounded bg-[#0B0F17] border border-[#1E293B]">
+                <span className="font-mono text-[#38BDF8] font-semibold">{tb.code}</span> · <span className="text-white">{tb.title}</span>
+                <div className="text-[11px] text-[#94A3B8] mt-0.5">{tb.note}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
         <div className="p-3 rounded bg-[#0F1623] border border-[#1E293B]"><span className="text-[#94A3B8]">Conformes</span><div className="text-lg font-mono text-[#34D399]">{counts.ok}</div></div>

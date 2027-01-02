@@ -1,6 +1,6 @@
 export type HazardClass = 'LH' | 'OH1' | 'OH2' | 'OH3' | 'EH1' | 'EH2';
 
-export type NormativeStandardId = 'NFPA13' | 'NFPA20' | 'NBR10897' | 'EN12845' | 'UNI10779' | 'CUSTOM';
+export type NormativeStandardId = 'NFPA13' | 'NFPA20' | 'NBR10897' | 'EN12845' | 'LPC' | 'UNI10779' | 'CUSTOM';
 
 export type SprinklerSystemType = 'WET' | 'DRY' | 'DELUGE' | 'FOAM' | 'PREACTION' | 'MIXED';
 
@@ -318,6 +318,10 @@ export interface HydraulicRunResult {
   pipeResults: Record<string, HydraulicPipeResult>;
   criticalPathNodeIds: string[];
   comparison: SolverComparisonSummary;
+  pumpCoupled?: boolean;
+  pumpOperatingFlowLmin?: number;
+  pumpOperatingHeadM?: number;
+  pumpCurveExtrapolated?: boolean;
   warnings: string[];
 }
 
@@ -349,6 +353,52 @@ export interface ComplianceCheckItem {
     value?: number;
     label: string;
   };
+  /** Optional extended traceable requirement fields */
+  tableOrFigure?: string;
+  conditions?: string;
+  unit?: string;
+  method?: string;
+  exceptions?: string;
+}
+
+export interface NormativeRequirement {
+  id: string;
+  standard: NormativeStandardId;
+  edition: string;
+  section: string;
+  tableOrFigure: string;
+  conditions: string;
+  parameter: string;
+  unit: string;
+  valueOrRange: string;
+  method: string;
+  exceptions: string;
+  evidence: string;
+  result: ComplianceStatus;
+}
+
+export type ComplianceDomainId =
+  | 'INTEGRIDADE_GEOMETRICA'
+  | 'INTEGRIDADE_HIDRAULICA'
+  | 'CONVERGENCIA_MATEMATICA'
+  | 'ATENDIMENTO_NORMATIVO'
+  | 'ABASTECIMENTO'
+  | 'BOMBAS'
+  | 'RESERVATORIOS'
+  | 'ARMAZENAGEM'
+  | 'BIM'
+  | 'DOCUMENTACAO';
+
+export type TrafficLightState = 'VERDE' | 'AMARELO' | 'VERMELHO' | 'CINZA';
+
+export interface ComplianceIndicator {
+  domain: ComplianceDomainId;
+  label: string;
+  state: TrafficLightState;
+  summary: string;
+  blockers: string[];
+  checkedCount: number;
+  failedCount: number;
 }
 
 export interface ClashItem {
@@ -430,6 +480,7 @@ export interface SygmaProjectMetadata {
   laborCostPct: number;
   hydraulicMethod: HydraulicMethod;
   fluidTempC: number;
+  altitudeM?: number; // site elevation above sea level (m) for Patm / NPSHa
   minSprinklerPressureBar: number;
   maxVelocityMs: number;
   hoseAllowanceLmin: number;
@@ -658,6 +709,7 @@ export interface SygmaProjectModel {
 export type ActiveWorkspaceTab =
   | 'PROJETO'
   | 'CAD'
+  | 'VISTAS'
   | 'ARQUITETURA'
   | 'SPRINKLERS'
   | 'HIDRANTES'

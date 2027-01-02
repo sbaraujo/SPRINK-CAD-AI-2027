@@ -21,8 +21,10 @@ import {
   X,
   BookOpen,
   LogOut,
+  LayoutGrid,
 } from 'lucide-react';
 import { SplashAccessScreen, type AuthSession } from './components/SplashAccessScreen';
+import { IndependentViewsPanel } from './components/IndependentViewsPanel';
 import { useProjectStore } from './store/useProjectStore';
 import { detectInterferences } from './engines/interferenceEngine';
 import { CadCanvas2D } from './components/CadCanvas2D';
@@ -51,6 +53,7 @@ const NAV_ITEMS: Array<{
 }> = [
   { id: 'PROJETO', label: 'Projeto', icon: FolderOpen },
   { id: 'CAD', label: 'CAD', icon: PenTool },
+  { id: 'VISTAS', label: 'Vistas 2D', icon: LayoutGrid },
   { id: 'ARQUITETURA', label: 'Arquitetura', icon: Building2 },
   { id: 'SPRINKLERS', label: 'Sprinklers', icon: Droplets },
   { id: 'HIDRANTES', label: 'Hidrantes', icon: Flame },
@@ -246,6 +249,7 @@ export default function App() {
           <div className="flex-1 min-w-0 min-h-0 overflow-hidden">
             {activeTab === 'PROJETO' && <ProjectOverviewView />}
             {activeTab === 'CAD' && <CadCanvas2D />}
+            {activeTab === 'VISTAS' && <IndependentViewsPanel />}
             {activeTab === 'ARQUITETURA' && <ArchitectureImportView />}
             {activeTab === 'SPRINKLERS' && <SprinklersDesignView />}
             {activeTab === 'HIDRANTES' && <HydrantsView />}

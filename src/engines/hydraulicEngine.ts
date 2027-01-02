@@ -11,8 +11,9 @@ import type {
   SygmaProjectModel,
 } from '../types/projectModel';
 import { GRAVITY, waterDensityAtTemp, waterViscosityAtTemp } from './units';
+import { evaluatePumpHeadMEx } from './pumpAndReservoir';
 
-export const HYDRAULIC_ENGINE_VERSION = '2027.1-NR-HC';
+export const HYDRAULIC_ENGINE_VERSION = '2027.2-NR-HC-IND';
 
 const MIN_DH = 1e-4; // meters head regularization floor for C1 continuity near zero flow
 const HW_EXP = 1.852;
@@ -105,26 +106,36 @@ function pipeFlowAndDerivFromDeltaH(
     return { q, dq, f: fEq };
   }
 
-  // Darcy-Weisbach with strictly continuous conductance floor near zero flow
+  // Darcy-Weisbach inverse consistent across laminar (Re<=2300), transition (2300..4000), and turbulent (Re>=4000)
   const area = (Math.PI * d * d) / 4;
   const relRough = Math.max(pipe.roughnessMm, 0.0005) / (d * 1000);
-  const fRef = colebrookFrictionFactor(4000, relRough);
-  const kRef = (8 * fRef * lEff) / (Math.PI * Math.PI * GRAVITY * Math.pow(d, 5));
-  const qAtFloor = Math.sqrt(MIN_DH / kRef);
+  const safeNu = Math.max(nu, 1e-8);
+  // Exact Hagen-Poiseuille laminar conductance: dH = (128 * nu * lEff * q) / (pi * g * d^4)
+  const lamCond = (Math.PI * GRAVITY * Math.pow(d, 4)) / (128 * safeNu * lEff);
+  const qLam = lamCond * absDH;
+  const reLam = ((qLam / area) * d) / safeNu;
   if (absDH <= MIN_DH) {
-    const cond = qAtFloor / MIN_DH;
-    return { q: cond * dH, dq: cond, f: fRef };
+    return { q: lamCond * dH, dq: lamCond, f: reLam > 1e-3 ? 64 / Math.max(reLam, 1) : 0.025 };
   }
-  let f = fRef;
-  let qMag = Math.sqrt(absDH / kRef);
-  for (let i = 0; i < 4; i++) {
+  if (reLam <= 2300) {
+    return { q: sign * qLam, dq: lamCond, f: 64 / Math.max(reLam, 1) };
+  }
+
+  // Solve f(Re) * Re^2 = const via fixed-point iteration using TRUE Re (never clamping Re >= 4000)
+  let f = colebrookFrictionFactor(Math.max(reLam, 2500), relRough);
+  let qMag = Math.sqrt((absDH * Math.PI * Math.PI * GRAVITY * Math.pow(d, 5)) / (8 * f * lEff));
+  for (let i = 0; i < 8; i++) {
     const v = qMag / area;
-    const re = (v * d) / Math.max(nu, 1e-8);
-    f = colebrookFrictionFactor(Math.max(re, 4000), relRough);
-    const k = (8 * f * lEff) / (Math.PI * Math.PI * GRAVITY * Math.pow(d, 5));
-    qMag = Math.sqrt(absDH / k);
+    const re = Math.max(1e-3, (v * d) / safeNu);
+    const fNew = colebrookFrictionFactor(re, relRough);
+    const k = (8 * fNew * lEff) / (Math.PI * Math.PI * GRAVITY * Math.pow(d, 5));
+    const qNew = Math.sqrt(absDH / k);
+    f = fNew;
+    // Slight damping stabilizes transition zone 2300..4000
+    qMag = re >= 2300 && re <= 4000 ? 0.6 * qNew + 0.4 * qMag : qNew;
+    if (Math.abs(qNew - qMag) < 1e-10) break;
   }
-  const dq = (0.5 * qMag) / absDH;
+  const dq = Math.max(1e-12, (0.5 * qMag) / absDH);
   return { q: sign * qMag, dq, f };
 }
 
@@ -264,29 +275,83 @@ function findFundamentalLoops(nodes: string[], pipes: PipeSegment[], rootId: str
   return loops;
 }
 
+function buildIndependentInitialTreeFlows(
+  connectedNodeIds: string[],
+  pipes: PipeSegment[],
+  nodalOutflowM3s: Record<string, number>,
+  rootId: string
+): Record<string, number> {
+  const nodeSet = new Set(connectedNodeIds);
+  const validPipes = pipes.filter((p) => nodeSet.has(p.startNodeId) && nodeSet.has(p.endNodeId));
+  const adj = new Map<string, Array<{ to: string; pipe: PipeSegment; dir: 1 | -1 }>>();
+  for (const n of connectedNodeIds) adj.set(n, []);
+  for (const p of validPipes) {
+    adj.get(p.startNodeId)!.push({ to: p.endNodeId, pipe: p, dir: 1 });
+    adj.get(p.endNodeId)!.push({ to: p.startNodeId, pipe: p, dir: -1 });
+  }
+
+  // BFS spanning tree rooted at rootId; all chords start strictly at 0 (independent of Newton-Raphson!)
+  const visited = new Set<string>([rootId]);
+  const parent = new Map<string, { node: string; pipe: PipeSegment; dir: 1 | -1 } | null>([[rootId, null]]);
+  const order: string[] = [rootId];
+  const queue = [rootId];
+
+  while (queue.length > 0) {
+    const u = queue.shift()!;
+    for (const edge of adj.get(u) ?? []) {
+      if (!visited.has(edge.to)) {
+        visited.add(edge.to);
+        parent.set(edge.to, { node: u, pipe: edge.pipe, dir: edge.dir });
+        order.push(edge.to);
+        queue.push(edge.to);
+      }
+    }
+  }
+
+  const qMap: Record<string, number> = {};
+  for (const p of validPipes) qMap[p.id] = 0;
+
+  // Post-order accumulation balances exact nodal outflows along tree edges only
+  const accum = new Map<string, number>();
+  for (let i = order.length - 1; i >= 0; i--) {
+    const u = order[i];
+    const demand = (accum.get(u) ?? 0) + (nodalOutflowM3s[u] ?? 0);
+    const par = parent.get(u);
+    if (!par) continue;
+    // Flow from par.node -> u equals demand; pipe direction par.dir matches par.node -> u
+    qMap[par.pipe.id] = demand * par.dir;
+    accum.set(par.node, (accum.get(par.node) ?? 0) + demand);
+  }
+  return qMap;
+}
+
 function runHardyCrossVerification(
   connectedNodeIds: string[],
   pipes: PipeSegment[],
-  nodalFlowsM3s: Record<string, number>,
+  nrFlowsM3s: Record<string, number>,
+  nodalOutflowM3s: Record<string, number>,
   method: HydraulicMethod,
   nu: number,
   rootId: string
-): { loopCount: number; maxLoopClosureErrorM: number; maxFlowDiffLmin: number; notes: string } {
+): { loopCount: number; maxLoopClosureErrorM: number; maxFlowDiffLmin: number; iterations: number; notes: string } {
   const loops = findFundamentalLoops(connectedNodeIds, pipes, rootId);
   if (loops.length === 0) {
     return {
       loopCount: 0,
       maxLoopClosureErrorM: 0,
       maxFlowDiffLmin: 0,
-      notes: 'Rede ramificada (0 malhas fechadas). Equações de conservação de massa verificadas diretamente pelo solver nodal.',
+      iterations: 0,
+      notes: 'Rede ramificada (0 malhas fechadas). Balanço de massa verificado diretamente pelo solver nodal.',
     };
   }
 
-  const qMap: Record<string, number> = { ...nodalFlowsM3s };
+  // Strictly INDEPENDENT initialization: BFS spanning tree with exact nodal demands & chords = 0
+  const qMap = buildIndependentInitialTreeFlows(connectedNodeIds, pipes, nodalOutflowM3s, rootId);
   const nExp = method === 'HAZEN_WILLIAMS' ? HW_EXP : 2.0;
 
-  // Apply Hardy-Cross loop relaxation directly over fundamental cycles
-  for (let iter = 0; iter < 40; iter++) {
+  let iterCount = 0;
+  for (let iter = 1; iter <= 200; iter++) {
+    iterCount = iter;
     let maxDq = 0;
     for (const loop of loops) {
       let sumHf = 0;
@@ -298,16 +363,19 @@ function runHardyCrossVerification(
         if (Math.abs(q) > 1e-8) {
           sumDeriv += (nExp * Math.abs(headLossM)) / Math.abs(q);
         } else {
-          sumDeriv += 10;
+          // Non-zero slope proxy near zero chord flow to allow smooth startup from q=0
+          const { headLossM: hProbe } = pipeHeadLossFromFlowSI(1e-4, item.pipe, method, nu);
+          sumDeriv += Math.max(1e-3, (nExp * Math.abs(hProbe)) / 1e-4);
         }
       }
-      const dq = sumDeriv > 1e-9 ? -sumHf / sumDeriv : 0;
+      const rawDq = sumDeriv > 1e-9 ? -sumHf / sumDeriv : 0;
+      const dq = Math.max(-0.05, Math.min(0.05, rawDq));
       maxDq = Math.max(maxDq, Math.abs(dq));
       for (const item of loop) {
         qMap[item.pipe.id] = (qMap[item.pipe.id] ?? 0) + dq * item.dir;
       }
     }
-    if (maxDq < 1e-8) break;
+    if (maxDq < 1e-9) break;
   }
 
   let maxLoopErr = 0;
@@ -322,7 +390,7 @@ function runHardyCrossVerification(
 
   let maxFlowDiff = 0;
   for (const p of pipes) {
-    const diff = Math.abs((qMap[p.id] ?? 0) - (nodalFlowsM3s[p.id] ?? 0)) * 60000;
+    const diff = Math.abs((qMap[p.id] ?? 0) - (nrFlowsM3s[p.id] ?? 0)) * 60000;
     if (diff > maxFlowDiff) maxFlowDiff = diff;
   }
 
@@ -330,13 +398,15 @@ function runHardyCrossVerification(
     loopCount: loops.length,
     maxLoopClosureErrorM: maxLoopErr,
     maxFlowDiffLmin: maxFlowDiff,
-    notes: `${loops.length} malha(s) independente(s) verificada(s) via Hardy-Cross.`,
+    iterations: iterCount,
+    notes: `${loops.length} malha(s) resolvida(s) de forma INDEPENDENTE via Hardy-Cross (árvore BFS, cordas=0, ${iterCount} iter., ΔHf máx=${maxLoopErr.toExponential(2)} m, ΔQ máx vs NR=${maxFlowDiff.toFixed(3)} L/min).`,
   };
 }
 
 export interface HydraulicSolveOptions {
   method?: HydraulicMethod;
   sourcePressureBarOverride?: number;
+  couplePumpCurve?: boolean; // when true (default if no override), couples real H(Q) pump curve
   cFactorMultiplier?: number;
   demandMultiplier?: number;
   fluidTempC?: number;
@@ -392,20 +462,33 @@ export function solveHydraulicNetwork(
   const unknownIdx = new Map<string, number>();
   unknownNodes.forEach((n, i) => unknownIdx.set(n.id, i));
 
-  // Source heads
+  // Source heads — couple real pump H(Q) curve when pump-fed and not explicitly overridden
+  const canCouplePump =
+    options.couplePumpCurve !== false &&
+    options.sourcePressureBarOverride === undefined &&
+    project.pump.ratedFlowLmin > 0 &&
+    project.pump.ratedHeadM > 0;
+  let pumpCoupled = false;
+  let pumpCurveExtrapolated = false;
+  let pumpOperatingFlowLmin: number | undefined;
+  let pumpOperatingHeadM: number | undefined;
+
   const fixedHead = new Map<string, number>();
-  const defaultSourceBar =
+  let defaultSourceBar =
     options.sourcePressureBarOverride ??
     Math.max(
       2.0,
       ((project.pump.ratedHeadM || 55) * mToBar) + (project.pump.suctionPressureBar || 0)
     );
-  for (const sid of sourceIds) {
-    const n = nodeById.get(sid);
-    if (!n) continue;
-    const pBar = options.sourcePressureBarOverride ?? n.fixedPressureBar ?? defaultSourceBar;
-    fixedHead.set(sid, n.z + pBar * barToM);
-  }
+  const updateSourceHeads = (srcBar: number) => {
+    for (const sid of sourceIds) {
+      const n = nodeById.get(sid);
+      if (!n) continue;
+      const pBar = options.sourcePressureBarOverride ?? n.fixedPressureBar ?? srcBar;
+      fixedHead.set(sid, n.z + pBar * barToM);
+    }
+  };
+  updateSourceHeads(defaultSourceBar);
 
   const maxSourceHead = fixedHead.size > 0 ? Math.max(...fixedHead.values()) : 50;
 
@@ -462,15 +545,19 @@ export function solveHydraulicNetwork(
       if (node.demandLmin && node.demandLmin > 0) {
         F[i] += (node.demandLmin * dMult) / 60000;
       }
-      // Sprinkler orifice discharge Q = K * sqrt(P_bar)
+      // Sprinkler orifice discharge Q = K * sqrt(max(0, P_bar)) — ZERO artificial outflow when P <= 0
       if (node.sprinklerId) {
         const spr = sprinklersById.get(node.sprinklerId);
         if (spr && spr.activeInRemoteArea) {
-          const pBar = Math.max(0.02, (headVec[i] - node.z) * mToBar);
-          const qSprM3s = (spr.kFactorMetric * dMult * Math.sqrt(pBar)) / 60000;
-          const dqDh = (spr.kFactorMetric * dMult * mToBar) / (2 * 60000 * Math.sqrt(pBar));
-          F[i] += qSprM3s;
-          J[i][i] += dqDh;
+          const rawPBar = (headVec[i] - node.z) * mToBar;
+          if (rawPBar > 0) {
+            const pSafe = Math.max(1e-6, rawPBar);
+            const qSprM3s = (spr.kFactorMetric * dMult * Math.sqrt(pSafe)) / 60000;
+            const dqDh = (spr.kFactorMetric * dMult * mToBar) / (2 * 60000 * Math.sqrt(pSafe));
+            F[i] += qSprM3s;
+            J[i][i] += dqDh;
+          }
+          // When rawPBar <= 0, outflow is strictly 0 and derivative is strictly 0
         }
       }
       // Tiny diagonal stabilization to avoid singular matrix on dead ends
@@ -483,18 +570,20 @@ export function solveHydraulicNetwork(
   const normInf = (arr: number[]): number => arr.reduce((acc, v) => Math.max(acc, Math.abs(v)), 0);
   const normL2 = (arr: number[]): number => Math.sqrt(arr.reduce((acc, v) => acc + v * v, 0));
 
-  if (unknownNodes.length === 0) {
-    converged = true;
-    maxMassResidualM3s = 0;
-  } else {
+  const runInnerNewton = (): boolean => {
+    if (unknownNodes.length === 0) {
+      maxMassResidualM3s = 0;
+      return true;
+    }
+    let ok = false;
     for (let iter = 1; iter <= MAX_ITER; iter++) {
-      iterations = iter;
+      iterations += 1;
       const { F, J } = evalResiduals(H);
       const resInf = normInf(F);
       const resL2 = normL2(F);
       maxMassResidualM3s = resInf;
       if (resInf < 1e-6) {
-        converged = true;
+        ok = true;
         break;
       }
       const negF = F.map((v) => -v);
@@ -521,10 +610,53 @@ export function solveHydraulicNetwork(
       }
       if (!accepted) break;
       if (normInf(delta) < 1e-6 && maxMassResidualM3s < 1e-5) {
-        converged = true;
+        ok = true;
         break;
       }
     }
+    return ok;
+  };
+
+  // Outer fixed-point loop couples real pump H(Q) curve directly into hydraulic equilibrium
+  const hasAutoPumpSource = Array.from(sourceIds).some((sid) => nodeById.get(sid)?.fixedPressureBar === undefined);
+  const outerMax = canCouplePump && hasAutoPumpSource ? 10 : 1;
+  for (let outer = 0; outer < outerMax; outer++) {
+    converged = runInnerNewton();
+    if (!canCouplePump || !hasAutoPumpSource) break;
+
+    let estFlowLmin = 0;
+    for (let i = 0; i < unknownNodes.length; i++) {
+      const node = unknownNodes[i];
+      if (node.demandLmin && node.demandLmin > 0) estFlowLmin += node.demandLmin * dMult;
+      if (node.sprinklerId) {
+        const spr = sprinklersById.get(node.sprinklerId);
+        if (spr && spr.activeInRemoteArea) {
+          const pPos = Math.max(0, (H[i] - node.z) * mToBar);
+          estFlowLmin += spr.kFactorMetric * dMult * Math.sqrt(pPos);
+        }
+      }
+    }
+    const evalPump = evaluatePumpHeadMEx(project.pump, estFlowLmin);
+    const nextSrcBar = Math.max(0.5, evalPump.headM * mToBar + (project.pump.suctionPressureBar || 0));
+    pumpCoupled = true;
+    pumpOperatingFlowLmin = estFlowLmin;
+    pumpOperatingHeadM = evalPump.headM;
+    pumpCurveExtrapolated = evalPump.extrapolated;
+
+    if (Math.abs(nextSrcBar - defaultSourceBar) < 0.005) {
+      defaultSourceBar = nextSrcBar;
+      updateSourceHeads(defaultSourceBar);
+      converged = runInnerNewton();
+      break;
+    }
+    // Damped update prevents oscillation on steep curves
+    defaultSourceBar = 0.65 * nextSrcBar + 0.35 * defaultSourceBar;
+    updateSourceHeads(defaultSourceBar);
+  }
+  if (pumpCoupled && pumpCurveExtrapolated) {
+    warnings.push(
+      `Curva da bomba extrapolada/limitada em Q=${(pumpOperatingFlowLmin ?? 0).toFixed(0)} L/min — confirmar envelope junto ao fabricante.`
+    );
   }
 
   if (!converged) {
@@ -695,10 +827,17 @@ export function solveHydraulicNetwork(
 
   if (!options.skipComparison && sourceIds.size > 0) {
     const rootId = Array.from(sourceIds)[0];
+    const nodalOutflowM3s: Record<string, number> = {};
+    for (const id of connected) {
+      const nr = nodeResults[id];
+      if (!nr || id === rootId) continue;
+      nodalOutflowM3s[id] = ((nr.demandLmin ?? 0) + (nr.sprinklerFlowLmin ?? 0)) / 60000;
+    }
     const hc = runHardyCrossVerification(
       Array.from(connected),
       activePipes,
       nodalFlowsM3s,
+      nodalOutflowM3s,
       method,
       nu,
       rootId
@@ -713,7 +852,7 @@ export function solveHydraulicNetwork(
     }
     comparison = {
       primarySolver: `Newton-Raphson Nodal (${method === 'HAZEN_WILLIAMS' ? 'Hazen-Williams' : 'Darcy-Weisbach'})`,
-      referenceSolver: `Hardy-Cross + ${altMethod === 'HAZEN_WILLIAMS' ? 'Hazen-Williams' : 'Darcy-Weisbach'}`,
+      referenceSolver: `Hardy-Cross INDEPENDENTE + ${altMethod === 'HAZEN_WILLIAMS' ? 'Hazen-Williams' : 'Darcy-Weisbach'}`,
       executed: true,
       maxFlowDiffLmin: hc.maxFlowDiffLmin,
       maxPressureDiffBar: maxPDiff,
@@ -753,6 +892,10 @@ export function solveHydraulicNetwork(
     pipeResults,
     criticalPathNodeIds,
     comparison,
+    pumpCoupled,
+    pumpOperatingFlowLmin,
+    pumpOperatingHeadM,
+    pumpCurveExtrapolated,
     warnings,
   };
 }
@@ -970,12 +1113,13 @@ export interface FluidDeliveryTimeResult {
   limitSec: number;
   applicable: boolean;
   passed: boolean;
+  status: 'ESTIMATIVA_ANALITICA' | 'NAO_APLICAVEL';
   note: string;
 }
 
 /**
- * Simplified analytical Fluid Delivery Time (FDT) estimate for Dry-Pipe and Preaction systems
- * based on total internal pipe volume, supply pressure ratio and optional quick-opening device factor.
+ * Simplified analytical Fluid Delivery Time (FDT) estimate for Dry-Pipe and Preaction systems.
+ * IMPORTANT: Analytical estimate ONLY — NOT a UL/FM-listed FDT simulation.
  */
 export function computeFluidDeliveryTime(project: SygmaProjectModel): FluidDeliveryTimeResult {
   const sysType = project.metadata.systemType ?? 'WET';
@@ -999,8 +1143,9 @@ export function computeFluidDeliveryTime(project: SygmaProjectModel): FluidDeliv
     limitSec,
     applicable,
     passed: !applicable || tripTimeSec <= limitSec,
+    status: applicable ? 'ESTIMATIVA_ANALITICA' : 'NAO_APLICAVEL',
     note: applicable
-      ? `Estimativa simplificada (sistema ${sysType}): volume interno ${totalPipeVolumeL.toFixed(0)} L. Validar com software FDT listado UL/FM em projeto executivo.`
+      ? `ESTIMATIVA ANALÍTICA (não certificada UL/FM — sistema ${sysType}): volume interno ${totalPipeVolumeL.toFixed(0)} L. Validar obrigatoriamente com solver FDT listado UL/FM.`
       : `Sistema ${sysType}: rede permanentemente pressurizada com água (FDT não aplicável).`,
   };
 }

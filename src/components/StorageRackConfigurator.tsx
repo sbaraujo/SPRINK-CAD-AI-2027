@@ -13,7 +13,10 @@ export const StorageRackConfigurator: React.FC = () => {
     installationDropM: activeFloor?.installationDropM ?? 0.35,
   };
 
-  const evalRes = useMemo(() => evaluateStorageProtection(cfg), [cfg]);
+  const evalRes = useMemo(
+    () => evaluateStorageProtection(cfg, project.metadata.standard),
+    [cfg, project.metadata.standard]
+  );
 
   const setField = (patch: Partial<typeof cfg>) => {
     updateStorageConfig(patch);

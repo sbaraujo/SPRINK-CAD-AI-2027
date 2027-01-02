@@ -22,8 +22,14 @@ export const HydraulicsView: React.FC = () => {
     const demand = h?.totalDemandLmin ?? project.pump.ratedFlowLmin;
     const reqHead = (h?.sourcePressureRequiredBar ?? 5.5) / BAR_PER_METER_H2O;
     const maxZ = Math.max(0, ...project.floors.map((f) => f.elevation + f.ceilingHeight));
-    return analyzePumpAndSupply(project.pump, project.reservoir, demand, reqHead, maxZ);
-  }, [project.pump, project.reservoir, project.floors, h]);
+    return analyzePumpAndSupply(project.pump, project.reservoir, demand, reqHead, maxZ, {
+      fluidTempC: project.metadata.fluidTempC ?? 20,
+      altitudeM: project.metadata.altitudeM ?? 0,
+      suctionPipeDnMm: project.pumpRoom?.suctionDiameterMm,
+      suctionLengthM: project.pumpRoom?.suctionLengthM,
+      suctionLiftM: project.pumpRoom?.suctionType === 'NEGATIVE_LIFT' ? project.pumpRoom.suctionLiftM : undefined,
+    });
+  }, [project.pump, project.reservoir, project.floors, project.metadata.fluidTempC, project.metadata.altitudeM, project.pumpRoom, h]);
 
   const handleRunMonteCarlo = () => {
     setMcRunning(true);
@@ -68,10 +74,11 @@ export const HydraulicsView: React.FC = () => {
             className="px-2 py-1.5 rounded bg-[#0B0F17] border border-[#263142] text-xs text-white cursor-pointer"
             title="Norma de referência"
           >
-            <option value="NFPA13">NFPA 13</option>
+            <option value="NFPA13">NFPA 13:2019</option>
             <option value="NFPA20">NFPA 20</option>
-            <option value="NBR10897">NBR 10897</option>
-            <option value="EN12845">EN 12845</option>
+            <option value="NBR10897">NBR 10897:2020</option>
+            <option value="EN12845">EN 12845:2015</option>
+            <option value="LPC">LPC Rules (TB isolados)</option>
             <option value="UNI10779">UNI 10779</option>
             <option value="CUSTOM">Customizada</option>
           </select>

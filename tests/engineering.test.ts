@@ -204,17 +204,22 @@ test('11. BOQ em BRL (câmbio aplicado) + Spools e Exportação CSV', () => {
   assert.ok(csv.startsWith('SpoolID;Bundle;') && csv.split('\n').length === spools.length + 1);
 });
 
-test('12. Biblioteca normativa desacoplada e auditoria sem erros de referência', () => {
-  assert.ok(NORMATIVE_LIBRARY.NFPA13.edition.includes('2022'));
+test('12. Biblioteca normativa desacoplada e separada (NFPA 13:2019, NBR 10897:2020, EN 12845:2015, LPC)', () => {
+  assert.ok(NORMATIVE_LIBRARY.NFPA13.edition.includes('2019'));
+  assert.ok(NORMATIVE_LIBRARY.NBR10897.edition.includes('2020'));
+  assert.ok(NORMATIVE_LIBRARY.EN12845.edition.includes('2015'));
+  assert.ok(NORMATIVE_LIBRARY.LPC.shortName.includes('LPC'));
   assert.ok(getNormativeEditionLabel('NFPA20').includes('NFPA 20'));
   assert.ok(SYSTEM_AUDIT_INVENTORY.some((i) => i.classification === 'SDK_EXTERNO'));
 
   const model = createCommercialMultiFloorTemplate();
-  const solved = { ...model, hydraulicResults: solveHydraulicNetwork(model), hydraulicResultsValid: true };
-  const checks = runNormativeAudit(solved);
-  assert.ok(checks.some((c) => c.id === 'NORM-04' && c.edition.includes('NFPA 20')));
-  assert.ok(checks.some((c) => c.id === 'NORM-NPSH' && c.edition.includes('NFPA 20')));
-  assert.ok(checks.some((c) => c.id === 'PROF-01'));
+  // EN 12845 MUST NOT silently inject NFPA 20 checks
+  const enModel = { ...model, metadata: { ...model.metadata, standard: 'EN12845' as const } };
+  const enSolved = { ...enModel, hydraulicResults: solveHydraulicNetwork(enModel), hydraulicResultsValid: true };
+  const enChecks = runNormativeAudit(enSolved);
+  assert.ok(enChecks.some((c) => c.id === 'NORM-04' && c.standard === 'EN12845'), 'EN 12845 não deve misturar NFPA 20');
+  assert.ok(!enChecks.some((c) => c.standard === 'NFPA20'), 'EN 12845 não deve conter verificações marcadas NFPA20');
+  assert.ok(enChecks.some((c) => c.id === 'PROF-01'));
 });
 
 test('13. Benchmarks memoriais brasileiros (Hidrantes Leader/Renner + VGA + Casa de Bombas)', () => {
@@ -306,4 +311,88 @@ test('14. Controle de acesso: CPF Mód.11, data DD/MM/AAAA e código de 23 carac
   assert.equal(c1, c2);
 });
 
-console.log(`\nRESULTADO FINAL: ${passed}/14 grupos de testes aprovados.`);
+test('15. Motor 2027.2: ZERO descarga artificial quando P <= 0', () => {
+  const model = createCommercialMultiFloorTemplate();
+  // Very low source pressure below sprinkler elevation head
+  const res = solveHydraulicNetwork(model, { sourcePressureBarOverride: 0.01, couplePumpCurve: false, skipComparison: true });
+  for (const nr of Object.values(res.nodeResults)) {
+    if (nr.pressureBar <= 0) {
+      assert.equal(nr.sprinklerFlowLmin, 0, `Descarga artificial detectada em ${nr.tag} com P=${nr.pressureBar}`);
+    }
+  }
+});
+
+test('16. Hardy-Cross verdadeiramente INDEPENDENTE em malha fechada (árvore BFS, cordas=0)', () => {
+  const base = createCommercialMultiFloorTemplate();
+  const pumpFedModel = {
+    ...base,
+    nodes: base.nodes.map((n) =>
+      n.nodeType === 'SOURCE' || n.nodeType === 'RESERVOIR' ? { ...n, fixedPressureBar: undefined } : n
+    ),
+  };
+  const res = solveHydraulicNetwork(pumpFedModel, { method: 'HAZEN_WILLIAMS' });
+  assert.equal(res.converged, true);
+  assert.equal(res.comparison.executed, true);
+  assert.ok(res.comparison.referenceSolver.includes('INDEPENDENTE'));
+  assert.ok(res.comparison.maxLoopClosureErrorM < 0.05, `Erro fecho de malha=${res.comparison.maxLoopClosureErrorM}`);
+  assert.equal(res.pumpCoupled, true, 'Curva real H(Q) da bomba deve estar acoplada quando fonte não tem pressão fixa');
+});
+
+test('17. Curva da bomba: bloqueio de extrapolação silenciosa + NPSHa (T/altitude/150%)', async () => {
+  const { evaluatePumpHeadMEx, analyzePumpAndSupply } = await import('../src/engines/pumpAndReservoir');
+  const model = createCommercialMultiFloorTemplate();
+  const customPump = {
+    ...model.pump,
+    customCurvePoints: [
+      { flowLmin: 0, headM: 65 },
+      { flowLmin: 1000, headM: 58 },
+      { flowLmin: 2000, headM: 42 },
+    ],
+  };
+  const inside = evaluatePumpHeadMEx(customPump, 1500);
+  assert.equal(inside.extrapolated, false);
+  assert.ok(Math.abs(inside.headM - 50) < 0.1);
+  const outside = evaluatePumpHeadMEx(customPump, 2800);
+  assert.equal(outside.extrapolated, true);
+  assert.equal(outside.headM, 42); // clamped conservatively
+
+  const sea20 = analyzePumpAndSupply(model.pump, model.reservoir, 1500, 50, 4, { fluidTempC: 20, altitudeM: 0 });
+  const altHot = analyzePumpAndSupply(model.pump, model.reservoir, 1500, 50, 4, { fluidTempC: 45, altitudeM: 1200 });
+  assert.ok(altHot.npshAvailableM < sea20.npshAvailableM, 'NPSHa deve reduzir com maior altitude e temperatura');
+});
+
+test('18. Projetos de referência comparativos (NFPA 13:2019, ABNT NBR 10897:2020, EN 12845:2015)', async () => {
+  const { interpolateNfpa13DensityMmMin } = await import('../src/engines/standards/nfpa13_2019');
+  const { evaluateNbr10897Figura42 } = await import('../src/engines/standards/nbr10897_2020');
+  const { evaluateEn12845Section13 } = await import('../src/engines/standards/en12845_2015');
+  const { evaluateStorageProtection, DEFAULT_STORAGE_CONFIG } = await import('../src/engines/storageEngine');
+  const { buildCompliancePanel } = await import('../src/engines/normativeEngine');
+
+  // Ref 1: NFPA 13:2019 OH2 @ 139.4 m² = 8.1 mm/min
+  const nfpaRef = interpolateNfpa13DensityMmMin('OH2', 139.4);
+  assert.ok(Math.abs(nfpaRef.densityMmMin - 8.1) < 0.05);
+
+  // Ref 2: ABNT NBR 10897:2020 Figura 42 OH2 @ 200 m² = 7.7 mm/min; sloped +30%
+  const nbrRef = evaluateNbr10897Figura42('OH2', 200, { roofSlopeDeg: 12, systemType: 'WET' });
+  assert.ok(Math.abs(nbrRef.densityMmMin - 7.7) < 0.05);
+  assert.ok(Math.abs(nbrRef.adjustedAreaM2 - 260) < 0.2);
+
+  // Ref 3: EN 12845:2015 OH2 Wet = 5.0 mm/min @ 144 m²
+  const base = createCommercialMultiFloorTemplate();
+  const enRef = evaluateEn12845Section13({ ...base, metadata: { ...base.metadata, standard: 'EN12845' } });
+  assert.equal(enRef.criteria.densityMmMin, 5.0);
+  assert.equal(enRef.criteria.areaWetM2, 144);
+
+  // Storage standard isolation (no blind LH/OH/EH extrapolation to HHS)
+  const enStor = evaluateStorageProtection({ ...DEFAULT_STORAGE_CONFIG, enabled: true, maxStorageHeightM: 6.5 }, 'EN12845');
+  assert.equal(enStor.extrapolationBlocked, true);
+  assert.ok(enStor.classificationLabel.includes('HHS'));
+
+  // 10-indicator Painel Final de Conformidade — never hides red blocker
+  const badModel = { ...base, hydraulicResults: null, hydraulicResultsValid: false };
+  const panel = buildCompliancePanel(badModel);
+  assert.equal(panel.length, 10);
+  assert.ok(panel.some((p) => p.state === 'AMARELO' || p.state === 'VERMELHO'));
+});
+
+console.log(`\nRESULTADO FINAL: ${passed}/18 grupos de testes aprovados.`);
